@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@replaylens/core": "workspace:*",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.28.2"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
