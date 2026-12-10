@@ -67,6 +67,7 @@ const rootReadme = path.join(repoRoot, 'README.md');
 if (existsSync(rootReadme)) {
   const readmeText = readFileSync(rootReadme, 'utf8')
     .replace(/\]\((docs\/assets\/[^)]+)\)/g, `](${REPO_RAW_BASE}$1)`)
+    .replace(/src="(docs\/assets\/[^"]+)"/g, `src="${REPO_RAW_BASE}$1"`)
     .replace(
       /\]\(((?:docs|examples|CONTRIBUTING\.md|CHANGELOG\.md|SECURITY\.md|LICENSE)[^)]*)\)/g,
       `](${REPO_BLOB_BASE}$1)`,

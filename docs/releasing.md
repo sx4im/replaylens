@@ -1,12 +1,6 @@
 # Releasing ReplayLens
 
-ReplayLens uses [Semantic Versioning](https://semver.org/) and publishes the `packages/cli` bundle to npm with [npm provenance](https://docs.npmjs.com/generating-provenance-statements) from GitHub Actions (`.github/workflows/release.yml`).
-
-## Pre-publish checklist (first release only)
-
-1. Verify npm package name availability (`npm view replaylens` — if taken, rename `packages/cli/package.json` `"name"` and update README commands).
-2. Add an `NPM_TOKEN` (automation token with publish scope) to GitHub repository secrets.
-3. Record `docs/assets/demo.gif` following `docs/demo-script.md` and embed it in `README.md`.
+ReplayLens uses [Semantic Versioning](https://semver.org/). npm packages are published manually from a maintainer's terminal, and pushing a `v*.*.*` git tag triggers `.github/workflows/release.yml` to run verification and create the GitHub Release automatically (no `NPM_TOKEN` required).
 
 ## Release steps
 
@@ -17,13 +11,18 @@ ReplayLens uses [Semantic Versioning](https://semver.org/) and publishes the `pa
    - `packages/cli/package.json`
    - `packages/web/package.json`
 3. Update `CHANGELOG.md` with the new version heading and release date.
-4. Commit the version bump:
+4. Commit and push the version bump:
    ```bash
    git commit -am "chore(release): v0.1.0"
+   git push origin main
    ```
-5. Create and push an annotated tag:
+5. Build and publish `packages/cli` to npm from your terminal (use `pnpm` so workspace devDependencies resolve cleanly):
+   ```bash
+   pnpm run build
+   pnpm --filter replaylens publish --access public --no-git-checks
+   ```
+6. Create and push the matching annotated tag to trigger the GitHub Release workflow:
    ```bash
    git tag -a v0.1.0 -m "Release v0.1.0"
-   git push origin main --follow-tags
+   git push origin v0.1.0
    ```
-6. GitHub Actions `.github/workflows/release.yml` runs `scripts/verify.sh`, verifies the tag matches `packages/cli/package.json`, publishes with `--provenance --access public`, and creates the GitHub Release.

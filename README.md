@@ -1,11 +1,19 @@
-# ReplayLens
+<p align="center">
+  <img src="docs/assets/logo.png" alt="ReplayLens logo" width="96" height="96" />
+</p>
 
-[![CI](https://github.com/sx4im/replaylens/actions/workflows/ci.yml/badge.svg)](https://github.com/sx4im/replaylens/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/replaylens)](https://www.npmjs.com/package/replaylens)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+<h1 align="center">ReplayLens</h1>
 
-Local DevTools for Claude Code and coding agents — inspect 100 MB JSONL timelines, scrub file diffs step by step, catch token waste, and export offline HTML replays.
+<p align="center">
+  Local DevTools for Claude Code and coding agents — inspect 100 MB JSONL timelines, scrub file diffs step by step, catch token waste, and export offline HTML replays.
+</p>
+
+<p align="center">
+  <a href="https://github.com/sx4im/replaylens/actions/workflows/ci.yml"><img src="https://github.com/sx4im/replaylens/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://www.npmjs.com/package/replaylens"><img src="https://img.shields.io/npm/v/replaylens" alt="npm version" /></a>
+  <a href="https://github.com/sx4im/replaylens/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="https://github.com/sx4im/replaylens/blob/main/package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >= 20" /></a>
+</p>
 
 ![ReplayLens inspecting a coding agent session](docs/assets/demo.gif)
 
