@@ -18,6 +18,20 @@ const CODEX_RECORD_TYPES = new Set<string>([
   'response_item',
   'event_msg',
   'turn_context',
+  'compacted',
+]);
+
+const CLAUDE_RECORD_TYPES = new Set<string>([
+  'user',
+  'assistant',
+  'system',
+  'summary',
+  'progress',
+  'ai-title',
+  'custom-title',
+  'file-history-snapshot',
+  'queue-operation',
+  'attachment',
 ]);
 
 /** Options for multi-adapter session discovery. */
@@ -34,6 +48,7 @@ type MetadataStreamOptions = StreamOptions & {
 
 interface HeadSniffResult {
   looksLikeCodex: boolean;
+  looksLikeClaudeCode: boolean;
   cwd?: string;
 }
 
@@ -49,10 +64,11 @@ async function sniffFileHead(filePath: string): Promise<HeadSniffResult> {
       await handle.close();
     }
   } catch {
-    return { looksLikeCodex: false };
+    return { looksLikeCodex: false, looksLikeClaudeCode: false };
   }
 
   let looksLikeCodex = false;
+  let looksLikeClaudeCode = false;
   let cwd: string | undefined;
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -78,17 +94,19 @@ async function sniffFileHead(filePath: string): Promise<HeadSniffResult> {
             cwd = payloadCwd;
           }
         }
+      } else if (recType && CLAUDE_RECORD_TYPES.has(recType)) {
+        looksLikeClaudeCode = true;
       }
       if (!cwd && typeof obj['cwd'] === 'string' && obj['cwd'].length > 0) {
         cwd = obj['cwd'];
       }
-      if (looksLikeCodex && cwd) break;
+      if ((looksLikeCodex || looksLikeClaudeCode) && cwd) break;
     } catch {
       // Partial trailing line in peek buffer is expected
     }
   }
 
-  return { looksLikeCodex, cwd };
+  return { looksLikeCodex, looksLikeClaudeCode, cwd };
 }
 
 /**
@@ -231,7 +249,7 @@ export async function discoverSessionRefs(
       if (!only) continue;
       if (useAllAdapters && hasCodexAdapter && only.adapter === 'claude-code') {
         const sniff = await sniffFileHead(resolvedPath);
-        if (sniff.looksLikeCodex) {
+        if (sniff.looksLikeCodex && !sniff.looksLikeClaudeCode) {
           refs.push({
             ...only,
             adapter: 'codex',
@@ -242,6 +260,14 @@ export async function discoverSessionRefs(
                 }
               : {}),
           });
+          continue;
+        }
+      } else if (!useAllAdapters && opts.dir) {
+        const sniff = await sniffFileHead(resolvedPath);
+        if (only.adapter === 'codex' && sniff.looksLikeClaudeCode && !sniff.looksLikeCodex) {
+          continue;
+        }
+        if (only.adapter === 'claude-code' && sniff.looksLikeCodex && !sniff.looksLikeClaudeCode) {
           continue;
         }
       }

@@ -1,6 +1,6 @@
 {
   "name": "replaylens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-only DevTools for Claude Code and OpenAI Codex CLI sessions — inspect timelines, scrub file diffs, detect token waste, and gate CI sessions.",
   "author": {
     "name": "Saim",
