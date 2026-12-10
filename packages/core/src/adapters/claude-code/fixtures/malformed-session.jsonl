@@ -1,0 +1,8 @@
+{"type":"user","uuid":"bad-u-1","parentUuid":null,"isSidechain":false,"timestamp":"2026-11-12T08:00:05.000Z","cwd":"/workspace/broken-app","sessionId":"sess-bad-003","version":"2.1.322","gitBranch":"main","message":{"role":"user","content":"Check corrupted log handling"}}
+
+{not valid json at all
+[1, 2, 3]
+{"noTypeField":true,"foo":"bar"}
+{"type":"user","uuid":"bad-u-2","parentUuid":"bad-u-1","isSidechain":false,"timestamp":"2026-11-12T08:00:01.000Z","cwd":"/workspace/broken-app","sessionId":"sess-bad-003","version":"2.1.322","gitBranch":"main","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"orphan-toolu-99","content":"Exit code 2\norhpan failure","is_error":true}]}}
+{"type":"assistant","uuid":"bad-a-1","parentUuid":"bad-u-2","isSidechain":false,"timestamp":"2026-11-12T08:00:06.000Z","cwd":"/workspace/broken-app","sessionId":"sess-bad-003","version":"2.1.322","gitBranch":"main","message":{"id":"bad-msg-1","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Synthetic recovery response"}]}}
+{"type":"truncated-line","partial":true

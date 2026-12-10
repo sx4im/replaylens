@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a new detector, filter, or UI improvement
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the real session debugging question you could not answer.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: local-only
+    attributes:
+      label: Local-first check
+      options:
+        - label: This feature requires zero outbound network calls and zero telemetry.
+          required: true

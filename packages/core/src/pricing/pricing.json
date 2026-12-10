@@ -1,0 +1,84 @@
+{
+  "currency": "USD",
+  "updatedAt": "2026-12-09",
+  "models": {
+    "claude-opus-4-6": {
+      "inputPerMillion": 5,
+      "outputPerMillion": 25,
+      "cacheReadPerMillion": 0.5,
+      "cacheWritePerMillion": 6.25
+    },
+    "claude-opus-4-5": {
+      "inputPerMillion": 5,
+      "outputPerMillion": 25,
+      "cacheReadPerMillion": 0.5,
+      "cacheWritePerMillion": 6.25
+    },
+    "claude-sonnet-4-6": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 15,
+      "cacheReadPerMillion": 0.3,
+      "cacheWritePerMillion": 3.75
+    },
+    "claude-opus-4-1": {
+      "inputPerMillion": 15,
+      "outputPerMillion": 75,
+      "cacheReadPerMillion": 1.5,
+      "cacheWritePerMillion": 18.75
+    },
+    "claude-opus-4": {
+      "inputPerMillion": 15,
+      "outputPerMillion": 75,
+      "cacheReadPerMillion": 1.5,
+      "cacheWritePerMillion": 18.75
+    },
+    "claude-sonnet-4-5": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 15,
+      "cacheReadPerMillion": 0.3,
+      "cacheWritePerMillion": 3.75
+    },
+    "claude-sonnet-4": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 15,
+      "cacheReadPerMillion": 0.3,
+      "cacheWritePerMillion": 3.75
+    },
+    "claude-3-7-sonnet": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 15,
+      "cacheReadPerMillion": 0.3,
+      "cacheWritePerMillion": 3.75
+    },
+    "claude-3-5-sonnet": {
+      "inputPerMillion": 3,
+      "outputPerMillion": 15,
+      "cacheReadPerMillion": 0.3,
+      "cacheWritePerMillion": 3.75
+    },
+    "claude-haiku-4-5": {
+      "inputPerMillion": 1,
+      "outputPerMillion": 5,
+      "cacheReadPerMillion": 0.1,
+      "cacheWritePerMillion": 1.25
+    },
+    "claude-3-5-haiku": {
+      "inputPerMillion": 0.8,
+      "outputPerMillion": 4,
+      "cacheReadPerMillion": 0.08,
+      "cacheWritePerMillion": 1
+    },
+    "claude-3-haiku": {
+      "inputPerMillion": 0.25,
+      "outputPerMillion": 1.25,
+      "cacheReadPerMillion": 0.03,
+      "cacheWritePerMillion": 0.3
+    },
+    "claude-3-opus": {
+      "inputPerMillion": 15,
+      "outputPerMillion": 75,
+      "cacheReadPerMillion": 1.5,
+      "cacheWritePerMillion": 18.75
+    }
+  }
+}

@@ -1,0 +1,118 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SessionListItem } from '../api/types.js';
+import { SessionList } from './SessionList.js';
+
+const sampleSessions: SessionListItem[] = [
+  {
+    id: 'sess-alpha',
+    adapter: 'claude-code',
+    projectPath: '/workspace/alpha',
+    projectName: 'alpha',
+    title: 'Fix auth bug',
+    gitBranch: 'fix/auth',
+    startedAt: '2026-11-10T10:00:00.000Z',
+    endedAt: '2026-11-10T10:02:00.000Z',
+    durationMs: 120_000,
+    fileSizeBytes: 12_400,
+    mtimeMs: 1_762_768_800_000,
+    findingCount: 2,
+    wastedCostUsd: 0.015,
+    totals: {
+      steps: 42,
+      usage: {
+        inputTokens: 10_000,
+        outputTokens: 1_500,
+        cacheReadTokens: 20_000,
+        cacheWriteTokens: 500,
+      },
+      costUsd: 0.08,
+      hasUnknownModelCost: false,
+      unknownSteps: 0,
+    },
+  },
+  {
+    id: 'sess-beta',
+    adapter: 'claude-code',
+    projectPath: '/workspace/beta',
+    projectName: 'beta',
+    title: 'Unknown model experiment',
+    startedAt: '2026-11-11T12:00:00.000Z',
+    endedAt: '2026-11-11T12:00:30.000Z',
+    durationMs: 30_000,
+    fileSizeBytes: 4_200,
+    mtimeMs: 1_762_862_400_000,
+    findingCount: 0,
+    wastedCostUsd: null,
+    totals: {
+      steps: 10,
+      usage: { inputTokens: 2_000, outputTokens: 300, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      costUsd: null,
+      hasUnknownModelCost: true,
+      unknownSteps: 0,
+    },
+  },
+];
+
+describe('SessionList', () => {
+  afterEach(cleanup);
+
+  it('renders sessions with formatted tokens, cost (including N/A), findings, and opens on click', () => {
+    const onSelect = vi.fn();
+    render(
+      <SessionList
+        sessions={sampleSessions}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={onSelect}
+      />,
+    );
+
+    expect(screen.getByText('Fix auth bug')).toBeInTheDocument();
+    expect(screen.getByText('$0.08')).toBeInTheDocument();
+    expect(screen.getByText('N/A')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Fix auth bug'));
+    expect(onSelect).toHaveBeenCalledWith('sess-alpha');
+  });
+
+  it('filters by search query and project pills', () => {
+    render(
+      <SessionList
+        sessions={sampleSessions}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    expect(screen.getByText('Fix auth bug')).toBeInTheDocument();
+    expect(screen.queryByText('Unknown model experiment')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All (2)' }));
+    fireEvent.change(screen.getByPlaceholderText(/Filter by project/i), {
+      target: { value: 'experiment' },
+    });
+    expect(screen.getByText('Unknown model experiment')).toBeInTheDocument();
+    expect(screen.queryByText('Fix auth bug')).not.toBeInTheDocument();
+  });
+
+  it('shows empty state with --dir instructions when no sessions exist', () => {
+    render(
+      <SessionList
+        sessions={[]}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('No sessions found')).toBeInTheDocument();
+    expect(screen.getByText(/npx replaylens --dir/i)).toBeInTheDocument();
+  });
+});

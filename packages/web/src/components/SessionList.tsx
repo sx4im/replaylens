@@ -1,0 +1,317 @@
+import {
+  ArrowClockwise,
+  FolderOpen,
+  GitBranch,
+  MagnifyingGlass,
+  WarningCircle,
+} from '@phosphor-icons/react';
+import { useMemo, useState } from 'react';
+import type { SessionListItem } from '../api/types.js';
+import {
+  formatBytes,
+  formatCost,
+  formatDuration,
+  formatTimestamp,
+  formatTokens,
+  totalTokens,
+} from '../utils/format.js';
+import { DropdownSelect } from './DropdownSelect.js';
+
+export type SessionSortKey = 'newest' | 'cost' | 'tokens' | 'findings';
+
+export interface SessionListProps {
+  sessions: SessionListItem[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onRefresh?: () => void;
+  onSelectSession: (sessionId: string) => void;
+}
+
+export function SessionList({
+  sessions,
+  loading,
+  error,
+  onRetry,
+  onRefresh,
+  onSelectSession,
+}: SessionListProps) {
+  const [query, setQuery] = useState('');
+  const [projectFilter, setProjectFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<SessionSortKey>('newest');
+
+  const projects = useMemo(() => {
+    const names = new Set<string>();
+    for (const s of sessions) {
+      names.add(s.projectName);
+    }
+    return Array.from(names).sort();
+  }, [sessions]);
+
+  const visibleSessions = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const filtered = sessions.filter((s) => {
+      if (projectFilter !== 'all' && s.projectName !== projectFilter) return false;
+      if (!needle) return true;
+      const hay =
+        `${s.projectName} ${s.projectPath} ${s.title ?? ''} ${s.id} ${s.gitBranch ?? ''}`.toLowerCase();
+      return hay.includes(needle);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'cost') {
+        return (b.totals.costUsd ?? -1) - (a.totals.costUsd ?? -1);
+      }
+      if (sortBy === 'tokens') {
+        return totalTokens(b.totals.usage) - totalTokens(a.totals.usage);
+      }
+      if (sortBy === 'findings') {
+        return b.findingCount - a.findingCount;
+      }
+      const ta = a.startedAt ? Date.parse(a.startedAt) : a.mtimeMs;
+      const tb = b.startedAt ? Date.parse(b.startedAt) : b.mtimeMs;
+      return tb - ta;
+    });
+  }, [sessions, query, projectFilter, sortBy]);
+
+  if (loading) {
+    return (
+      <section aria-label="Loading sessions" className="max-w-7xl mx-auto w-full px-4 py-6">
+        <div className="h-7 w-48 rounded bg-[var(--bg-elevated)] mb-4" />
+        <div className="border border-[var(--border-subtle)] rounded-md overflow-hidden bg-[var(--bg-panel)] divide-y divide-[var(--border-subtle)]">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="h-14 px-4 flex items-center justify-between gap-4">
+              <div className="space-y-1.5 flex-1">
+                <div className="h-3.5 w-64 rounded bg-[var(--bg-elevated)]" />
+                <div className="h-2.5 w-40 rounded bg-[var(--bg-elevated)]" />
+              </div>
+              <div className="h-3.5 w-24 rounded bg-[var(--bg-elevated)]" />
+              <div className="h-3.5 w-16 rounded bg-[var(--bg-elevated)]" />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section aria-label="Sessions error" className="max-w-3xl mx-auto w-full px-4 py-12">
+        <div className="border border-[var(--sem-error)]/40 bg-[var(--sem-error-bg)] rounded-md p-5 flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-sm font-semibold text-[var(--text-primary)]">
+              Could not load local sessions
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)] font-mono">{error}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium bg-[var(--bg-panel)] border border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+          >
+            <ArrowClockwise size={14} aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Sessions"
+      className="max-w-7xl mx-auto w-full px-4 py-5 flex flex-col gap-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+            Local Agent Sessions
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'} discovered on disk
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative flex items-center">
+            <span className="sr-only">Search sessions</span>
+            <MagnifyingGlass
+              size={14}
+              className="absolute left-2.5 text-[var(--text-muted)] pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by project, title, branch…"
+              className="h-8 pl-8 pr-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] w-60"
+            />
+          </label>
+
+          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            <span>Sort</span>
+            <DropdownSelect
+              ariaLabel="Sort sessions"
+              size="md"
+              value={sortBy}
+              options={[
+                { value: 'newest', label: 'Newest' },
+                { value: 'cost', label: 'Highest cost' },
+                { value: 'tokens', label: 'Most tokens' },
+                { value: 'findings', label: 'Most findings' },
+              ]}
+              onChange={(val) => setSortBy(val as SessionSortKey)}
+              triggerClassName="bg-[var(--bg-panel)] min-w-[120px]"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onRefresh ?? onRetry}
+            aria-label="Refresh sessions"
+            title="Rescan local sessions"
+            className="pressable h-8 px-2.5 inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+          >
+            <ArrowClockwise size={14} aria-hidden="true" />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {projects.length > 1 ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter by project"
+        >
+          <button
+            type="button"
+            onClick={() => setProjectFilter('all')}
+            className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
+              projectFilter === 'all'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40'
+                : 'bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            All ({sessions.length})
+          </button>
+          {projects.map((proj) => (
+            <button
+              key={proj}
+              type="button"
+              onClick={() => setProjectFilter(proj)}
+              className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
+                projectFilter === proj
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40'
+                  : 'bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              {proj}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {sessions.length === 0 ? (
+        <div className="border border-[var(--border-subtle)] rounded-md bg-[var(--bg-panel)] p-8 text-center space-y-2">
+          <FolderOpen size={24} className="mx-auto text-[var(--text-muted)]" aria-hidden="true" />
+          <h2 className="text-sm font-medium text-[var(--text-primary)]">No sessions found</h2>
+          <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+            ReplayLens looks in{' '}
+            <code className="font-mono text-[var(--text-primary)]">~/.claude/projects</code> by
+            default. Point it at a custom folder with:
+          </p>
+          <pre className="inline-block mt-2 px-3 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--accent)]">
+            npx replaylens --dir /path/to/sessions
+          </pre>
+        </div>
+      ) : visibleSessions.length === 0 ? (
+        <div className="border border-[var(--border-subtle)] rounded-md bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-secondary)]">
+          No sessions match the current search filter.
+        </div>
+      ) : (
+        <div className="border border-[var(--border-subtle)] rounded-md overflow-x-auto bg-[var(--bg-panel)]">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-mono uppercase tracking-wider text-[var(--text-secondary)]">
+                <th className="py-2.5 px-3 font-medium">Project / Session</th>
+                <th className="py-2.5 px-3 font-medium">Started</th>
+                <th className="py-2.5 px-3 font-medium text-right">Duration</th>
+                <th className="py-2.5 px-3 font-medium text-right">Steps</th>
+                <th className="py-2.5 px-3 font-medium text-right">Tokens</th>
+                <th className="py-2.5 px-3 font-medium text-right">Cost</th>
+                <th className="py-2.5 px-3 font-medium text-right">Findings</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {visibleSessions.map((session) => {
+                const tokTotal = totalTokens(session.totals.usage);
+                return (
+                  <tr
+                    key={session.id}
+                    onClick={() => onSelectSession(session.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectSession(session.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="button"
+                    className="hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:bg-[var(--bg-selected)]"
+                  >
+                    <td className="py-2.5 px-3 max-w-md">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                          {session.title ?? session.id}
+                        </span>
+                        {session.gitBranch ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)] shrink-0">
+                            <GitBranch size={10} aria-hidden="true" />
+                            {session.gitBranch}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--text-muted)] truncate mt-0.5">
+                        {session.projectName} · {formatBytes(session.fileSizeBytes)}
+                      </div>
+                    </td>
+                    <td
+                      className="py-2.5 px-3 text-xs font-mono text-[var(--text-secondary)] whitespace-nowrap"
+                      title={session.startedAt ?? undefined}
+                    >
+                      {formatTimestamp(session.startedAt)}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-secondary)] whitespace-nowrap">
+                      {formatDuration(session.durationMs)}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-primary)]">
+                      {session.totals.steps.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-secondary)]">
+                      {formatTokens(tokTotal)}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-primary)] whitespace-nowrap">
+                      {formatCost(session.totals.costUsd, session.totals.hasUnknownModelCost)}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right whitespace-nowrap">
+                      {session.findingCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--sem-warn-bg)] text-[var(--sem-warn)]">
+                          <WarningCircle size={12} aria-hidden="true" />
+                          {session.findingCount}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--text-muted)]">0</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

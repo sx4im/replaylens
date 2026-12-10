@@ -1,0 +1,30 @@
+name: New agent adapter
+description: Request or contribute support for another coding agent (Codex, Cursor, Gemini CLI, etc.)
+labels: ['adapter']
+body:
+  - type: input
+    id: agent-name
+    attributes:
+      label: Coding agent name
+      placeholder: 'e.g., OpenAI Codex CLI, Cursor, Gemini CLI, Aider'
+    validations:
+      required: true
+  - type: textarea
+    id: log-locations
+    attributes:
+      label: Observed on-disk log locations
+      description: Where does this agent store transcripts on Linux, macOS, and Windows?
+    validations:
+      required: true
+  - type: textarea
+    id: sample-schema
+    attributes:
+      label: Sanitized sample event(s)
+      description: Paste 2–3 scrubbed JSONL/JSON records showing user message, tool call, and usage fields.
+      render: json
+  - type: checkboxes
+    id: willing-to-pr
+    attributes:
+      label: Contribution
+      options:
+        - label: I followed CONTRIBUTING.md and would like to submit an adapter PR.

@@ -1,0 +1,37 @@
+name: Bug report
+description: Report a parsing error, UI glitch, or CLI crash in ReplayLens
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Please scrub personal paths, tokens, and proprietary code before pasting any log snippets.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Run `npx replaylens ...`
+        2. Open session ...
+        3. Click ...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: 'ReplayLens 0.1.0, Node 22.x, Linux/macOS/Windows, Claude Code version'
+    validations:
+      required: true
+  - type: textarea
+    id: fixture
+    attributes:
+      label: Minimal sanitized JSONL line (optional)
+      render: json
