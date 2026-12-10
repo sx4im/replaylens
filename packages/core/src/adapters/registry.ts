@@ -1,7 +1,11 @@
 import type { AgentAdapter } from '../types.js';
 import { claudeCodeAdapter } from './claude-code/index.js';
+import { codexAdapter } from './codex/index.js';
 
-const adapters = new Map<string, AgentAdapter>([[claudeCodeAdapter.id, claudeCodeAdapter]]);
+const adapters = new Map<string, AgentAdapter>([
+  [claudeCodeAdapter.id, claudeCodeAdapter],
+  [codexAdapter.id, codexAdapter],
+]);
 
 /**
  * Registers an {@link AgentAdapter} by its unique {@link AgentAdapter.id}.

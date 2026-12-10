@@ -79,6 +79,66 @@
       "outputPerMillion": 75,
       "cacheReadPerMillion": 1.5,
       "cacheWritePerMillion": 18.75
+    },
+    "gpt-5": {
+      "inputPerMillion": 1.25,
+      "outputPerMillion": 10,
+      "cacheReadPerMillion": 0.125,
+      "cacheWritePerMillion": 0
+    },
+    "gpt-5-mini": {
+      "inputPerMillion": 0.25,
+      "outputPerMillion": 2,
+      "cacheReadPerMillion": 0.025,
+      "cacheWritePerMillion": 0
+    },
+    "gpt-5-codex": {
+      "inputPerMillion": 1.25,
+      "outputPerMillion": 10,
+      "cacheReadPerMillion": 0.125,
+      "cacheWritePerMillion": 0
+    },
+    "gpt-5.1-codex": {
+      "inputPerMillion": 1.25,
+      "outputPerMillion": 10,
+      "cacheReadPerMillion": 0.125,
+      "cacheWritePerMillion": 0
+    },
+    "gpt-5.1-codex-mini": {
+      "inputPerMillion": 0.25,
+      "outputPerMillion": 2,
+      "cacheReadPerMillion": 0.025,
+      "cacheWritePerMillion": 0
+    },
+    "codex-mini-latest": {
+      "inputPerMillion": 1.5,
+      "outputPerMillion": 6,
+      "cacheReadPerMillion": 0.375,
+      "cacheWritePerMillion": 0
+    },
+    "o3": {
+      "inputPerMillion": 2,
+      "outputPerMillion": 8,
+      "cacheReadPerMillion": 0.5,
+      "cacheWritePerMillion": 0
+    },
+    "o4-mini": {
+      "inputPerMillion": 1.1,
+      "outputPerMillion": 4.4,
+      "cacheReadPerMillion": 0.275,
+      "cacheWritePerMillion": 0
+    },
+    "gpt-4.1": {
+      "inputPerMillion": 2,
+      "outputPerMillion": 8,
+      "cacheReadPerMillion": 0.5,
+      "cacheWritePerMillion": 0
+    },
+    "gpt-4.1-mini": {
+      "inputPerMillion": 0.4,
+      "outputPerMillion": 1.6,
+      "cacheReadPerMillion": 0.1,
+      "cacheWritePerMillion": 0
     }
   }
 }

@@ -1,0 +1,10 @@
+{"timestamp":"2026-04-12T12:00:00.000Z","type":"session_meta","payload":{"id":"codex-sess-malformed-003","cwd":"/workspace/broken-app"}}
+{not valid json at all
+[1, 2, 3]
+{"noTypeField":true}
+{"timestamp":"2026-04-12T12:00:01.000Z","type":"response_item","payload":{"type":"function_call","id":"fc_bad_args","name":"exec_command","call_id":"call_bad_1","arguments":"{broken-json"}}
+{"timestamp":"2026-04-12T12:00:01.100Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_bad_1","output":"Exit code: 1\nOutput:\nsyntax error"}}
+{"timestamp":"2026-04-12T12:00:02.000Z","type":"response_item","payload":{"type":"custom_tool_call","id":"ctc_bad_patch","name":"apply_patch","call_id":"call_bad_patch","input":"not a valid patch payload"}}
+{"timestamp":"2026-04-12T12:00:02.100Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_bad_patch","output":"apply_patch verification failed: missing Begin Patch"}}
+{"timestamp":"2026-04-12T12:00:03.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"orphan_call_99","output":"Process exited with code 2\nOutput:\ncommand not found"}}
+{"timestamp":"2026-04-12T12:00:04.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"truncated line without closing brace
