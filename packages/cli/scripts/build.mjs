@@ -1,14 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -16,6 +19,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const cliRoot = path.resolve(scriptDir, '..');
 const repoRoot = path.resolve(cliRoot, '../..');
 const distDir = path.join(cliRoot, 'dist');
+const coreDistDir = path.join(repoRoot, 'packages/core/dist');
 const webSrcDist = path.join(repoRoot, 'packages/web/dist');
 const webDestDist = path.join(cliRoot, 'web-dist');
 const examplesSrc = path.join(repoRoot, 'examples/sample-session.jsonl');
@@ -23,6 +27,38 @@ const examplesDestDir = path.join(cliRoot, 'examples');
 
 const REPO_RAW_BASE = 'https://raw.githubusercontent.com/sx4im/replaylens/main/';
 const REPO_BLOB_BASE = 'https://github.com/sx4im/replaylens/blob/main/';
+
+function copyDtsTree(srcDir, destDir) {
+  mkdirSync(destDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDtsTree(srcPath, destPath);
+    } else if (entry.isFile() && entry.name.endsWith('.d.ts')) {
+      copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+function rewriteCoreTypeImports(dir, coreIndexPath) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === '_core') continue;
+      rewriteCoreTypeImports(fullPath, coreIndexPath);
+    } else if (entry.isFile() && entry.name.endsWith('.d.ts')) {
+      const text = readFileSync(fullPath, 'utf8');
+      if (!text.includes('@replaylens/core')) continue;
+      let rel = path.relative(path.dirname(fullPath), coreIndexPath).split(path.sep).join('/');
+      if (!rel.startsWith('.')) {
+        rel = `./${rel}`;
+      }
+      const rewritten = text.replace(/(['"])@replaylens\/core\1/g, `$1${rel}$1`);
+      writeFileSync(fullPath, rewritten, 'utf8');
+    }
+  }
+}
 
 rmSync(distDir, { recursive: true, force: true });
 
@@ -39,6 +75,36 @@ await build({
 });
 
 chmodSync(path.join(distDir, 'bin.js'), 0o755);
+
+// Emit self-contained .d.ts declarations alongside dist/index.js with zero runtime deps
+if (!existsSync(path.join(coreDistDir, 'index.d.ts'))) {
+  throw new Error(
+    `Built core declarations not found at ${coreDistDir}. Run "pnpm --filter @replaylens/core build" first.`,
+  );
+}
+
+const localTsc = path.join(
+  repoRoot,
+  'node_modules/.bin',
+  process.platform === 'win32' ? 'tsc.cmd' : 'tsc',
+);
+const tscBin = existsSync(localTsc) ? localTsc : 'tsc';
+execFileSync(tscBin, ['-p', path.join(cliRoot, 'tsconfig.build.json')], {
+  cwd: cliRoot,
+  stdio: 'inherit',
+});
+
+const bundledCoreTypesDir = path.join(distDir, '_core');
+copyDtsTree(coreDistDir, bundledCoreTypesDir);
+rewriteCoreTypeImports(distDir, path.join(bundledCoreTypesDir, 'index.js'));
+
+const indexDtsPath = path.join(distDir, 'index.d.ts');
+if (!existsSync(indexDtsPath)) {
+  throw new Error(`Expected declaration entry point at ${indexDtsPath}`);
+}
+if (readFileSync(indexDtsPath, 'utf8').includes('@replaylens/core')) {
+  throw new Error('dist/index.d.ts still references private @replaylens/core workspace package');
+}
 
 // Copy built web UI into packages/cli/web-dist so single npm package serves the UI
 if (!existsSync(path.join(webSrcDist, 'index.html'))) {

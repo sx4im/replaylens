@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,11 +60,19 @@ describe('packed tarball npx smoke test', () => {
     // Ensure bundles exist even on a fresh checkout where test runs before build.
     const webIndex = path.join(repoRoot, 'packages/web/dist/index.html');
     const cliBin = path.join(cliDir, 'dist/bin.js');
+    const cliIndex = path.join(cliDir, 'dist/index.js');
+    const cliTypes = path.join(cliDir, 'dist/index.d.ts');
     const cliWebIndex = path.join(cliDir, 'web-dist/index.html');
     const cliExamples = path.join(cliDir, 'examples/sample-session.jsonl');
     if (!existsSync(webIndex)) {
       execFileSync('pnpm', ['run', 'build'], { cwd: repoRoot, stdio: 'pipe' });
-    } else if (!existsSync(cliBin) || !existsSync(cliWebIndex) || !existsSync(cliExamples)) {
+    } else if (
+      !existsSync(cliBin) ||
+      !existsSync(cliIndex) ||
+      !existsSync(cliTypes) ||
+      !existsSync(cliWebIndex) ||
+      !existsSync(cliExamples)
+    ) {
       execFileSync('pnpm', ['--filter', 'replaylens', 'build'], { cwd: repoRoot, stdio: 'pipe' });
     }
   }, 60_000);
@@ -100,11 +108,20 @@ describe('packed tarball npx smoke test', () => {
       stdio: 'pipe',
     });
 
-    // Verify packaged metadata and bundled demo session
+    // Verify packaged metadata, bundled demo session, and self-contained .d.ts declarations
     const installedPkgDir = path.join(consumerDir, 'node_modules/replaylens');
     expect(existsSync(path.join(installedPkgDir, 'README.md'))).toBe(true);
     expect(existsSync(path.join(installedPkgDir, 'LICENSE'))).toBe(true);
     expect(existsSync(path.join(installedPkgDir, 'examples/sample-session.jsonl'))).toBe(true);
+    expect(existsSync(path.join(installedPkgDir, 'dist/index.js'))).toBe(true);
+    expect(existsSync(path.join(installedPkgDir, 'dist/index.d.ts'))).toBe(true);
+    const indexDts = await readFile(path.join(installedPkgDir, 'dist/index.d.ts'), 'utf8');
+    expect(indexDts).not.toContain('@replaylens/core');
+    expect(indexDts).toContain('discoverSessions');
+    expect(indexDts).toContain('inspectSession');
+    expect(indexDts).toContain('analyzeSession');
+    expect(indexDts).toContain('exportSessionHtml');
+    expect(indexDts).toContain('createReplayLensServer');
 
     // Verify `npx --no-install replaylens --version`
     const versionOut = execFileSync('npx', ['--no-install', 'replaylens', '--version'], {
@@ -161,5 +178,67 @@ describe('packed tarball npx smoke test', () => {
     child.kill('SIGTERM');
     await new Promise<void>((resolve) => child?.once('exit', () => resolve()));
     child = null;
+
+    // 3. Verify `npx --no-install replaylens check --latest --json` against fixtures
+    const checkOut = execFileSync(
+      'npx',
+      ['--no-install', 'replaylens', 'check', '--dir', fixturesDir, '--latest', '--json'],
+      { cwd: consumerDir, encoding: 'utf8' },
+    );
+    const checkParsed = JSON.parse(checkOut) as {
+      version: string;
+      session: { id: string };
+      summary: { steps: number };
+      gate: { passed: boolean };
+    };
+    expect(checkParsed.version).toBe(CORE_VERSION);
+    expect(checkParsed.summary.steps).toBeGreaterThan(0);
+    expect(checkParsed.gate.passed).toBe(true);
+
+    // 4. Verify programmatic `import('replaylens')` from the offline-installed tarball
+    const consumerScript = path.join(consumerDir, 'smoke.mjs');
+    await writeFile(
+      consumerScript,
+      [
+        "import { discoverSessions, inspectSession, analyzeSession, exportSessionHtml, createReplayLensServer } from 'replaylens';",
+        `const dir = ${JSON.stringify(fixturesDir)};`,
+        'const refs = await discoverSessions({ dir });',
+        "const small = refs.find((r) => r.id === 'small-session');",
+        "if (!small) throw new Error('small-session not discovered');",
+        'const inspected = await inspectSession(small);',
+        'const analysis = await analyzeSession(small);',
+        'const exported = await exportSessionHtml(small, { redactPaths: true });',
+        'const srv = await createReplayLensServer({ port: 0, dir });',
+        'const res = await fetch(`${srv.url}/api/health`);',
+        'const health = await res.json();',
+        'await srv.close();',
+        'console.log(JSON.stringify({',
+        '  discoveredCount: refs.length,',
+        '  steps: inspected.steps.length,',
+        '  findings: analysis.summary.totalFindings,',
+        '  passed: analysis.passed,',
+        '  htmlBytes: exported.byteLength,',
+        '  healthOk: health.ok,',
+        '}));',
+      ].join('\n'),
+      'utf8',
+    );
+    const apiOut = execFileSync(process.execPath, [consumerScript], {
+      cwd: consumerDir,
+      encoding: 'utf8',
+    });
+    const apiParsed = JSON.parse(apiOut) as {
+      discoveredCount: number;
+      steps: number;
+      findings: number;
+      passed: boolean;
+      htmlBytes: number;
+      healthOk: boolean;
+    };
+    expect(apiParsed.discoveredCount).toBeGreaterThanOrEqual(3);
+    expect(apiParsed.steps).toBe(8);
+    expect(apiParsed.passed).toBe(true);
+    expect(apiParsed.htmlBytes).toBeGreaterThan(1000);
+    expect(apiParsed.healthOk).toBe(true);
   }, 60_000);
 });

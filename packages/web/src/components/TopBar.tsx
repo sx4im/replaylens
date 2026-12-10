@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { apiClient } from '../api/client.js';
 import type { SessionSummary } from '../api/types.js';
 import type { InspectorTab } from '../router.js';
+import { AdapterBadge } from './AdapterBadge.js';
 
 export interface TopBarProps {
   session?: SessionSummary;
@@ -108,6 +109,7 @@ export function TopBar({
             >
               {session.title ?? session.id}
             </span>
+            <AdapterBadge adapter={session.adapter} className="hidden sm:inline-flex" />
           </>
         ) : null}
       </nav>

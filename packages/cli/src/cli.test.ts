@@ -112,13 +112,59 @@ describe('parseCliArgs', () => {
     expect(parseCliArgs(['-v'])).toEqual({ command: 'version' });
   });
 
-  it('rejects invalid ports, unknown commands/flags, and incomplete export args', () => {
+  it('parses --adapter flag and check subcommand options', () => {
+    expect(parseCliArgs(['--adapter', 'codex', '--no-open'])).toEqual({
+      command: 'serve',
+      port: DEFAULT_PORT,
+      portExplicit: false,
+      demo: false,
+      adapter: 'codex',
+      open: false,
+      includeSidechains: false,
+    });
+
+    expect(
+      parseCliArgs([
+        'check',
+        '--dir',
+        '/tmp/logs',
+        '--adapter',
+        'all',
+        '--latest',
+        '--json',
+        '--fail-on',
+        'warning',
+      ]),
+    ).toEqual({
+      command: 'check',
+      dir: '/tmp/logs',
+      adapter: 'all',
+      latest: true,
+      json: true,
+      failOn: 'warning',
+      includeSidechains: false,
+    });
+
+    expect(parseCliArgs(['check', 'sess-123', '--fail-on', 'high'])).toEqual({
+      command: 'check',
+      session: 'sess-123',
+      latest: false,
+      json: false,
+      failOn: 'high',
+      includeSidechains: false,
+    });
+  });
+
+  it('rejects invalid ports, unknown commands/flags, invalid --fail-on/--adapter, and incomplete export args', () => {
     expect(() => parseCliArgs(['--port', 'not-a-number'])).toThrow(CliParseError);
     expect(() => parseCliArgs(['--port', '70000'])).toThrow(CliParseError);
     expect(() => parseCliArgs(['--bogus-flag'])).toThrow(CliParseError);
     expect(() => parseCliArgs(['unknowncmd'])).toThrow(CliParseError);
     expect(() => parseCliArgs(['export'])).toThrow(CliParseError);
     expect(() => parseCliArgs(['export', 'sess-1'])).toThrow(CliParseError);
+    expect(() => parseCliArgs(['check', '--fail-on', 'critical'])).toThrow(CliParseError);
+    expect(() => parseCliArgs(['check', 'sess-1', '--latest'])).toThrow(CliParseError);
+    expect(() => parseCliArgs(['--adapter', 'BAD ADAPTER!'])).toThrow(CliParseError);
   });
 
   it('prints help and version via runCli with exit code 0', async () => {

@@ -15,6 +15,7 @@ import {
   formatTokens,
   totalTokens,
 } from '../utils/format.js';
+import { AdapterBadge, formatAdapterLabel } from './AdapterBadge.js';
 import { DropdownSelect } from './DropdownSelect.js';
 
 export type SessionSortKey = 'newest' | 'cost' | 'tokens' | 'findings';
@@ -38,7 +39,16 @@ export function SessionList({
 }: SessionListProps) {
   const [query, setQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState<string>('all');
+  const [adapterFilter, setAdapterFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SessionSortKey>('newest');
+
+  const adapters = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of sessions) {
+      counts.set(s.adapter, (counts.get(s.adapter) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [sessions]);
 
   const projects = useMemo(() => {
     const names = new Set<string>();
@@ -51,10 +61,11 @@ export function SessionList({
   const visibleSessions = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const filtered = sessions.filter((s) => {
+      if (adapterFilter !== 'all' && s.adapter !== adapterFilter) return false;
       if (projectFilter !== 'all' && s.projectName !== projectFilter) return false;
       if (!needle) return true;
       const hay =
-        `${s.projectName} ${s.projectPath} ${s.title ?? ''} ${s.id} ${s.gitBranch ?? ''}`.toLowerCase();
+        `${s.projectName} ${s.projectPath} ${s.title ?? ''} ${s.id} ${s.gitBranch ?? ''} ${s.adapter} ${formatAdapterLabel(s.adapter)}`.toLowerCase();
       return hay.includes(needle);
     });
 
@@ -72,7 +83,7 @@ export function SessionList({
       const tb = b.startedAt ? Date.parse(b.startedAt) : b.mtimeMs;
       return tb - ta;
     });
-  }, [sessions, query, projectFilter, sortBy]);
+  }, [sessions, query, adapterFilter, projectFilter, sortBy]);
 
   if (loading) {
     return (
@@ -179,6 +190,44 @@ export function SessionList({
         </div>
       </div>
 
+      {adapters.length > 1 ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter by adapter"
+        >
+          <button
+            type="button"
+            aria-pressed={adapterFilter === 'all'}
+            onClick={() => setAdapterFilter('all')}
+            className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
+              adapterFilter === 'all'
+                ? 'bg-[var(--bg-elevated)] text-[var(--accent)] border-[var(--accent)]/40'
+                : 'bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            All agents ({sessions.length})
+          </button>
+          {adapters.map(([adapterId, count]) => (
+            <button
+              key={adapterId}
+              type="button"
+              aria-pressed={adapterFilter === adapterId}
+              onClick={() => setAdapterFilter(adapterId)}
+              className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
+                adapterFilter === adapterId
+                  ? adapterId === 'codex'
+                    ? 'bg-[var(--bg-elevated)] text-[var(--sem-success)] border-[var(--sem-success)]/40'
+                    : 'bg-[var(--bg-elevated)] text-[var(--accent)] border-[var(--accent)]/40'
+                  : 'bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              {formatAdapterLabel(adapterId)} ({count})
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {projects.length > 1 ? (
         <div
           className="flex flex-wrap items-center gap-1.5"
@@ -219,7 +268,8 @@ export function SessionList({
           <h2 className="text-sm font-medium text-[var(--text-primary)]">No sessions found</h2>
           <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
             ReplayLens looks in{' '}
-            <code className="font-mono text-[var(--text-primary)]">~/.claude/projects</code> by
+            <code className="font-mono text-[var(--text-primary)]">~/.claude/projects</code> and{' '}
+            <code className="font-mono text-[var(--text-primary)]">~/.codex/sessions</code> by
             default. Point it at a custom folder with:
           </p>
           <pre className="inline-block mt-2 px-3 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--accent)]">
@@ -263,6 +313,7 @@ export function SessionList({
                   >
                     <td className="py-2.5 px-3 max-w-md">
                       <div className="flex items-center gap-2 min-w-0">
+                        <AdapterBadge adapter={session.adapter} />
                         <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                           {session.title ?? session.id}
                         </span>

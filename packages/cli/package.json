@@ -1,7 +1,7 @@
 {
   "name": "replaylens",
   "version": "0.1.0",
-  "description": "Local DevTools for Claude Code and coding agents — inspect timelines, scrub file diffs, detect token waste, and export offline HTML replays.",
+  "description": "Local DevTools for Claude Code, OpenAI Codex CLI, and coding agents — inspect timelines, scrub file diffs, detect token waste, gate CI, and export offline HTML replays.",
   "license": "MIT",
   "author": "Saim <https://github.com/sx4im>",
   "homepage": "https://github.com/sx4im/replaylens#readme",
@@ -15,6 +15,9 @@
   },
   "keywords": [
     "claude-code",
+    "codex",
+    "codex-cli",
+    "openai",
     "coding-agent",
     "devtools",
     "ai-agents",
@@ -27,6 +30,7 @@
     "jsonl",
     "anthropic",
     "claude",
+    "claude-code-plugin",
     "local-first",
     "offline",
     "cli",
@@ -34,6 +38,14 @@
     "debugging"
   ],
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "bin": {
     "replaylens": "./dist/bin.js"
   },

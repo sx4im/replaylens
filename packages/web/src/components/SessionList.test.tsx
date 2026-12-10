@@ -115,4 +115,70 @@ describe('SessionList', () => {
     expect(screen.getByText('No sessions found')).toBeInTheDocument();
     expect(screen.getByText(/npx replaylens --dir/i)).toBeInTheDocument();
   });
+
+  it('hides adapter filter pills for single-adapter lists and shows adapter badges + filter pills when 2+ adapters exist', () => {
+    const { rerender } = render(
+      <SessionList
+        sessions={sampleSessions}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('group', { name: 'Filter by adapter' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Claude Code')).toHaveLength(2);
+
+    const mixedSessions: SessionListItem[] = [
+      ...sampleSessions,
+      {
+        id: 'codex-rollout-1',
+        adapter: 'codex',
+        projectPath: '/workspace/gamma',
+        projectName: 'gamma',
+        title: 'Refactor parser in Codex',
+        startedAt: '2026-11-12T08:00:00.000Z',
+        endedAt: '2026-11-12T08:01:00.000Z',
+        durationMs: 60_000,
+        fileSizeBytes: 8_100,
+        mtimeMs: 1_762_934_400_000,
+        findingCount: 1,
+        wastedCostUsd: 0.004,
+        totals: {
+          steps: 18,
+          usage: {
+            inputTokens: 4_000,
+            outputTokens: 600,
+            cacheReadTokens: 1_000,
+            cacheWriteTokens: 0,
+          },
+          costUsd: 0.02,
+          hasUnknownModelCost: false,
+          unknownSteps: 0,
+        },
+      },
+    ];
+
+    rerender(
+      <SessionList
+        sessions={mixedSessions}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('group', { name: 'Filter by adapter' })).toBeInTheDocument();
+    expect(screen.getByText('Codex')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Codex (1)' }));
+    expect(screen.getByText('Refactor parser in Codex')).toBeInTheDocument();
+    expect(screen.queryByText('Fix auth bug')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All agents (3)' }));
+    expect(screen.getByText('Fix auth bug')).toBeInTheDocument();
+    expect(screen.getByText('Refactor parser in Codex')).toBeInTheDocument();
+  });
 });

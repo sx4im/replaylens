@@ -1,0 +1,25 @@
+{
+  "name": "replaylens",
+  "version": "0.1.0",
+  "description": "Local-only DevTools for Claude Code and OpenAI Codex CLI sessions — inspect timelines, scrub file diffs, detect token waste, and gate CI sessions.",
+  "author": {
+    "name": "Saim",
+    "url": "https://github.com/sx4im"
+  },
+  "homepage": "https://github.com/sx4im/replaylens",
+  "repository": "https://github.com/sx4im/replaylens",
+  "license": "MIT",
+  "icon": "./docs/assets/logo.png",
+  "keywords": [
+    "replaylens",
+    "claude-code",
+    "codex",
+    "devtools",
+    "token-waste",
+    "session-inspector",
+    "cost-tracking",
+    "local-first"
+  ],
+  "commands": "./commands",
+  "skills": "./skills"
+}

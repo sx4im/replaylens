@@ -1,55 +1,19 @@
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  claudeCodeAdapter,
   CORE_VERSION,
   DEFAULT_DETECTORS,
   EXPORT_PRIVACY_WARNING,
   exportSessionToHtml,
   getDefaultPricingTable,
   loadPricingTable,
-  peekCwdFromFile,
   runDetectors,
   summarizeSession,
   type ParsedSessionMetadata,
-  type SessionRef,
   type Step,
 } from '@replaylens/core';
 import type { CliRuntimeDeps, ExportCommand } from './cli.js';
-
-async function resolveTargetRef(sessionArg: string, dir?: string): Promise<SessionRef | null> {
-  // 1. Check if sessionArg is a direct path to an existing .jsonl file
-  try {
-    const info = await stat(sessionArg);
-    if (info.isFile()) {
-      const resolved = path.resolve(sessionArg);
-      const id = path.basename(resolved, path.extname(resolved));
-      const parentDir = path.dirname(resolved);
-      const detectedCwd = await peekCwdFromFile(resolved);
-      const projectPath = detectedCwd ?? parentDir;
-      return {
-        id,
-        adapter: 'claude-code',
-        sourcePath: resolved,
-        projectPath,
-        projectName: path.basename(projectPath) || 'session',
-        fileSizeBytes: info.size,
-        mtimeMs: info.mtimeMs,
-      };
-    }
-  } catch {
-    // Fall through to discovery by session ID
-  }
-
-  // 2. Discover sessions and match by exact ID
-  for await (const ref of claudeCodeAdapter.discover({ dir, includeSidechains: true })) {
-    if (ref.id === sessionArg) {
-      return ref;
-    }
-  }
-
-  return null;
-}
+import { resolveSessionTarget, streamSessionWithAdapter } from './session-resolver.js';
 
 /**
  * Executes `replaylens export <session> --out <file>` end-to-end.
@@ -61,19 +25,37 @@ export async function executeExportCommand(
 ): Promise<number> {
   io.stderr(`${EXPORT_PRIVACY_WARNING}\n`);
 
-  const ref = await resolveTargetRef(cmd.session, cmd.dir);
+  let ref;
+  try {
+    ref = await resolveSessionTarget(cmd.session, {
+      dir: cmd.dir,
+      adapter: cmd.adapter,
+      includeSidechains: true,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    io.stderr(`Error: ${msg}\n`);
+    return 1;
+  }
   if (!ref) {
     io.stderr(`Error: Session not found: "${cmd.session}"\n`);
     return 1;
   }
 
-  const pricingTable = cmd.pricingPath
-    ? await loadPricingTable(cmd.pricingPath)
-    : getDefaultPricingTable();
+  let pricingTable;
+  try {
+    pricingTable = cmd.pricingPath
+      ? await loadPricingTable(cmd.pricingPath)
+      : getDefaultPricingTable();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    io.stderr(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}\n`);
+    return 1;
+  }
 
   const metadata: Partial<ParsedSessionMetadata> = {};
   const steps: Step[] = [];
-  for await (const step of claudeCodeAdapter.stream(ref, {
+  for await (const step of streamSessionWithAdapter(ref, {
     pricingTable,
     onMetadata: (partial) => Object.assign(metadata, partial),
   })) {

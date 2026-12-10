@@ -167,6 +167,7 @@ export async function createReplayLensServer(
   const store = new SessionStore({
     dir: options.dir,
     filePath: options.filePath,
+    adapter: options.adapter,
     pricingPath: options.pricingPath,
     includeSidechains: options.includeSidechains,
     maxCachedDetails: options.maxCachedDetails,

@@ -1,8 +1,5 @@
-import { stat } from 'node:fs/promises';
-import path from 'node:path';
 import {
   buildFileTimeline,
-  claudeCodeAdapter,
   compareSeverity,
   CORE_VERSION,
   DEFAULT_DETECTORS,
@@ -10,7 +7,6 @@ import {
   getDefaultPricingTable,
   getFileStateAtStep,
   loadPricingTable,
-  peekCwdFromFile,
   readLineAtByteOffset,
   runDetectors,
   summarizeSession,
@@ -26,6 +22,7 @@ import {
   type StepKind,
   type Usage,
 } from '@replaylens/core';
+import { discoverSessionRefs, streamSessionWithAdapter } from './session-resolver.js';
 
 /** Compact step summary returned in paginated timeline listings (omits heavy raw JSON). */
 export interface StepSummaryItem {
@@ -107,6 +104,8 @@ export interface SessionStoreOptions {
   dir?: string;
   /** Optional single `.jsonl` file path to inspect directly. */
   filePath?: string;
+  /** Optional adapter filter (`'all'`, `'claude-code'`, `'codex'`, or a registered adapter ID). */
+  adapter?: string;
   pricingPath?: string;
   includeSidechains?: boolean;
   /** Max full session details retained in memory (default: 4). */
@@ -178,6 +177,7 @@ function buildSearchText(summary: StepSummaryItem, step: Step): string {
 export class SessionStore {
   private readonly dir?: string;
   private readonly filePath?: string;
+  private readonly adapter?: string;
   private readonly pricingPath?: string;
   private readonly includeSidechains: boolean;
   private readonly maxCachedDetails: number;
@@ -191,6 +191,7 @@ export class SessionStore {
   public constructor(opts: SessionStoreOptions = {}) {
     this.dir = opts.dir;
     this.filePath = opts.filePath;
+    this.adapter = opts.adapter;
     this.pricingPath = opts.pricingPath;
     this.includeSidechains = opts.includeSidechains === true;
     this.maxCachedDetails = Math.max(1, opts.maxCachedDetails ?? DEFAULT_MAX_CACHED_DETAILS);
@@ -216,37 +217,12 @@ export class SessionStore {
       return this.refCache.refs;
     }
 
-    const refs: SessionRef[] = [];
-    if (this.filePath) {
-      const resolved = path.resolve(this.filePath);
-      try {
-        const info = await stat(resolved);
-        if (info.isFile()) {
-          const detectedCwd = await peekCwdFromFile(resolved);
-          const parentDir = path.dirname(resolved);
-          const projectPath = detectedCwd ?? parentDir;
-          refs.push({
-            id: path.basename(resolved, path.extname(resolved)),
-            adapter: 'claude-code',
-            sourcePath: resolved,
-            projectPath,
-            projectName: path.basename(projectPath) || 'session',
-            fileSizeBytes: info.size,
-            mtimeMs: info.mtimeMs,
-          });
-        }
-      } catch {
-        // Missing file yields an empty list instead of crashing discovery
-      }
-    } else {
-      for await (const ref of claudeCodeAdapter.discover({
-        dir: this.dir,
-        includeSidechains: this.includeSidechains,
-      })) {
-        refs.push(ref);
-      }
-      refs.sort((a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id));
-    }
+    const refs = await discoverSessionRefs({
+      dir: this.dir,
+      filePath: this.filePath,
+      adapter: this.adapter,
+      includeSidechains: this.includeSidechains,
+    });
 
     this.refCache = { fetchedAt: now, refs };
     return refs;
@@ -312,7 +288,7 @@ export class SessionStore {
       const metadata: Partial<ParsedSessionMetadata> = {};
       const steps: Step[] = [];
 
-      for await (const step of claudeCodeAdapter.stream(ref, {
+      for await (const step of streamSessionWithAdapter(ref, {
         pricingTable,
         onMetadata: (partial) => Object.assign(metadata, partial),
       })) {
@@ -362,7 +338,7 @@ export class SessionStore {
       const fileSet = new Set<string>();
       const kindCounts: Record<string, number> = {};
 
-      for await (const step of claudeCodeAdapter.stream(ref, {
+      for await (const step of streamSessionWithAdapter(ref, {
         pricingTable,
         onMetadata: (partial) => Object.assign(metadata, partial),
       })) {

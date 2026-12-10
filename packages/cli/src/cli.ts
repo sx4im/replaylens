@@ -2,10 +2,12 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { CORE_VERSION, loadPricingTable } from '@replaylens/core';
+import { CORE_VERSION, loadPricingTable, type FindingSeverity } from '@replaylens/core';
+import { executeCheckCommand } from './check-cmd.js';
 import { executeExportCommand } from './export-cmd.js';
 import { openBrowser } from './open-browser.js';
 import { createReplayLensServer, type RunningReplayLensServer } from './server.js';
+import { validateAdapterFilter } from './session-resolver.js';
 
 /** Parsed serve command configuration. */
 export interface ServeCommand {
@@ -15,6 +17,7 @@ export interface ServeCommand {
   demo: boolean;
   dir?: string;
   filePath?: string;
+  adapter?: string;
   pricingPath?: string;
   open: boolean;
   includeSidechains: boolean;
@@ -26,15 +29,29 @@ export interface ExportCommand {
   session: string;
   outPath: string;
   dir?: string;
+  adapter?: string;
   pricingPath?: string;
   redactPaths: boolean;
   maxOutputBytes?: number;
   maxExportMb?: number;
 }
 
+/** Parsed check subcommand configuration. */
+export interface CheckCommand {
+  command: 'check';
+  session?: string;
+  dir?: string;
+  adapter?: string;
+  pricingPath?: string;
+  latest: boolean;
+  json: boolean;
+  failOn?: FindingSeverity;
+  includeSidechains: boolean;
+}
+
 /** Union of all supported ReplayLens CLI commands. */
 export type ParsedCliCommand =
-  ServeCommand | ExportCommand | { command: 'help' } | { command: 'version' };
+  ServeCommand | ExportCommand | CheckCommand | { command: 'help' } | { command: 'version' };
 
 /** Typed error thrown when CLI arguments are invalid. */
 export class CliParseError extends Error {
@@ -50,6 +67,7 @@ export interface CliRuntimeDeps {
   stderr: (text: string) => void;
   onServe?: (cmd: ServeCommand) => Promise<number>;
   onExport?: (cmd: ExportCommand) => Promise<number>;
+  onCheck?: (cmd: CheckCommand) => Promise<number>;
   /** Optional lifecycle hook invoked once the HTTP server is listening (for testing). */
   onServerReady?: (running: RunningReplayLensServer) => void | Promise<void>;
 }
@@ -65,15 +83,22 @@ export function formatHelpText(): string {
     `ReplayLens v${CORE_VERSION} — DevTools for coding agents (100% local, zero telemetry)`,
     '',
     'Usage: replaylens [session.jsonl] [options]',
+    '       replaylens check [session-or-file] [options]',
     '       replaylens export <session-id-or-file> --out <replay.html> [options]',
     '',
     'Server options:',
     `  -p, --port <number>      Port to bind on 127.0.0.1 (default: ${DEFAULT_PORT})`,
-    '  -d, --dir <path>         Override Claude Code sessions directory',
+    '  -d, --dir <path>         Override sessions directory',
+    '      --adapter <id>       Filter adapter: all (default), claude-code, codex',
     '      --demo               Launch with the bundled sample session',
     '      --pricing <path>     Path to custom pricing JSON file',
     '      --no-open            Do not open the browser automatically',
     '      --include-sidechains Include subagent sidechain logs in session list',
+    '',
+    'Check options (CI / waste gate):',
+    '      --latest             Check the most recently modified session (default when omitted)',
+    '      --json               Emit structured JSON report to stdout',
+    '      --fail-on <level>    Exit with code 2 if findings meet level: high | warning | info',
     '',
     'Export options:',
     '  -o, --out <path>         Output path for self-contained HTML replay (required)',
@@ -110,6 +135,25 @@ function parsePositiveInt(raw: string, flagName: string): number {
   return n;
 }
 
+function parseFailOn(raw: string): FindingSeverity {
+  if (raw === 'high' || raw === 'warning' || raw === 'info') {
+    return raw;
+  }
+  throw new CliParseError(
+    `Invalid value "${raw}" for --fail-on. Expected one of: high, warning, info.`,
+  );
+}
+
+function parseAdapterFlag(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(trimmed)) {
+    throw new CliParseError(
+      `Invalid adapter "${raw}". Expected "all" or a lowercase adapter ID (e.g. "claude-code", "codex").`,
+    );
+  }
+  return trimmed;
+}
+
 function isAddrInUseError(err: unknown): boolean {
   return (
     typeof err === 'object' &&
@@ -132,10 +176,14 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       options: {
         port: { type: 'string', short: 'p' },
         dir: { type: 'string', short: 'd' },
+        adapter: { type: 'string' },
         demo: { type: 'boolean', default: false },
         pricing: { type: 'string' },
         'no-open': { type: 'boolean', default: false },
         'include-sidechains': { type: 'boolean', default: false },
+        latest: { type: 'boolean', default: false },
+        json: { type: 'boolean', default: false },
+        'fail-on': { type: 'string' },
         out: { type: 'string', short: 'o' },
         'redact-paths': { type: 'boolean', default: false },
         'max-output-bytes': { type: 'string' },
@@ -159,6 +207,36 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   }
 
   const firstPos = positionals[0];
+  if (firstPos === 'check') {
+    const session = positionals[1];
+    const latest = values['latest'] === true;
+    if (session && latest) {
+      throw new CliParseError('Cannot specify both a <session-or-file> argument and --latest.');
+    }
+    const result: CheckCommand = {
+      command: 'check',
+      latest,
+      json: values['json'] === true,
+      includeSidechains: values['include-sidechains'] === true,
+    };
+    if (session !== undefined) {
+      result.session = session;
+    }
+    if (typeof values['dir'] === 'string') {
+      result.dir = values['dir'];
+    }
+    if (typeof values['adapter'] === 'string') {
+      result.adapter = parseAdapterFlag(values['adapter']);
+    }
+    if (typeof values['pricing'] === 'string') {
+      result.pricingPath = values['pricing'];
+    }
+    if (typeof values['fail-on'] === 'string') {
+      result.failOn = parseFailOn(values['fail-on']);
+    }
+    return result;
+  }
+
   if (firstPos === 'export') {
     const session = positionals[1];
     if (!session) {
@@ -178,6 +256,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
     };
     if (typeof values['dir'] === 'string') {
       result.dir = values['dir'];
+    }
+    if (typeof values['adapter'] === 'string') {
+      result.adapter = parseAdapterFlag(values['adapter']);
     }
     if (typeof values['pricing'] === 'string') {
       result.pricingPath = values['pricing'];
@@ -214,6 +295,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   if (typeof values['dir'] === 'string') {
     serve.dir = values['dir'];
   }
+  if (typeof values['adapter'] === 'string') {
+    serve.adapter = parseAdapterFlag(values['adapter']);
+  }
   if (filePath !== undefined) {
     serve.filePath = filePath;
   }
@@ -236,6 +320,7 @@ async function startServerWithFallback(
   const baseOptions = {
     dir: resolvedDir,
     filePath: cmd.filePath,
+    adapter: cmd.adapter,
     pricingPath: cmd.pricingPath,
     includeSidechains: cmd.includeSidechains,
     webDistDir,
@@ -296,6 +381,16 @@ export async function runCli(
   if (cmd.command === 'serve') {
     if (io.onServe) {
       return io.onServe(cmd);
+    }
+
+    if (cmd.adapter) {
+      try {
+        validateAdapterFilter(cmd.adapter);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        io.stderr(`Error: ${msg}\n`);
+        return 1;
+      }
     }
 
     // Eagerly validate custom pricing file before binding a port
@@ -378,6 +473,12 @@ export async function runCli(
       process.on('SIGTERM', shutdown);
     });
     return 0;
+  }
+  if (cmd.command === 'check') {
+    if (io.onCheck) {
+      return io.onCheck(cmd);
+    }
+    return executeCheckCommand(cmd, io);
   }
   if (io.onExport) {
     return io.onExport(cmd);
