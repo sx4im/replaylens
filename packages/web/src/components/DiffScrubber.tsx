@@ -1,6 +1,7 @@
 import { ArrowClockwise, CaretLeft, CaretRight, Warning } from '@phosphor-icons/react';
 import { useEffect, useReducer } from 'react';
 import { apiClient } from '../api/client.js';
+import { isEditableTarget } from '../hooks/useKeyboardNav.js';
 import {
   createInitialDiffScrubberState,
   diffScrubberReducer,
@@ -10,25 +11,33 @@ import { DiffViewer } from './DiffViewer.js';
 import { DropdownSelect } from './DropdownSelect.js';
 
 export interface DiffScrubberProps {
-  sessionId: string;
+  sessionId: string | null;
+  shortcutsDisabled?: boolean;
   initialFilePath?: string;
   initialStepIndex?: number;
 }
 
-export function DiffScrubber({ sessionId, initialFilePath, initialStepIndex }: DiffScrubberProps) {
+export function DiffScrubber({
+  sessionId,
+  initialFilePath,
+  initialStepIndex,
+  shortcutsDisabled,
+}: DiffScrubberProps) {
   const [state, dispatch] = useReducer(
     diffScrubberReducer,
-    { initialFilePath, initialStepIndex },
-    (init) => createInitialDiffScrubberState(init.initialFilePath, init.initialStepIndex),
+    undefined,
+    createInitialDiffScrubberState,
   );
 
-  // Load files & mutations overview
+  // A null session pauses reads while the server rescans the session.
   useEffect(() => {
-    const ctrl = new AbortController();
     dispatch({ type: 'OVERVIEW_LOAD' });
+    if (!sessionId) return;
+    const ctrl = new AbortController();
     apiClient
       .getFiles(sessionId, ctrl.signal)
       .then((data) => {
+        if (ctrl.signal.aborted) return;
         dispatch({
           type: 'OVERVIEW_LOADED',
           overview: data,
@@ -48,15 +57,14 @@ export function DiffScrubber({ sessionId, initialFilePath, initialStepIndex }: D
 
   // Fetch file state whenever file, stepIndex, or retry nonce changes
   useEffect(() => {
-    if (state.overview.status !== 'ready' || !state.selectedFile) {
+    if (!sessionId || state.overview.status !== 'ready' || !state.selectedFile) {
       return undefined;
     }
     const ctrl = new AbortController();
-    dispatch({ type: 'FILE_STATE_LOAD' });
     apiClient
       .getFileState(sessionId, state.selectedFile, state.stepIndex, ctrl.signal)
       .then((st) => {
-        dispatch({ type: 'FILE_STATE_LOADED', state: st });
+        if (!ctrl.signal.aborted) dispatch({ type: 'FILE_STATE_LOADED', state: st });
       })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
@@ -70,14 +78,11 @@ export function DiffScrubber({ sessionId, initialFilePath, initialStepIndex }: D
 
   // Keyboard [ and ] scrubbing inside Diff Scrubber
   useEffect(() => {
+    if (shortcutsDisabled) return;
     const onKey = (e: KeyboardEvent): void => {
-      if (
-        (e.target instanceof HTMLInputElement && e.target.type !== 'range') ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
-        return;
-      }
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const slider = e.target instanceof HTMLInputElement && e.target.type === 'range';
+      if (!slider && isEditableTarget(e.target)) return;
       if (e.key === '[') {
         e.preventDefault();
         dispatch({ type: 'JUMP_PREV_MUTATION' });
@@ -88,7 +93,7 @@ export function DiffScrubber({ sessionId, initialFilePath, initialStepIndex }: D
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [shortcutsDisabled]);
 
   if (state.overview.status === 'error') {
     return (
@@ -132,14 +137,8 @@ export function DiffScrubber({ sessionId, initialFilePath, initialStepIndex }: D
   }
 
   const maxStep = Math.max(0, (overview.totalSteps ?? 1) - 1);
-  const viewerState =
-    state.fileState.status === 'ready'
-      ? state.fileState.data
-      : state.fileState.status === 'loading'
-        ? (state.fileState.previous ?? null)
-        : null;
-  const viewerLoading =
-    state.fileState.status === 'loading' && state.fileState.previous === undefined;
+  const viewerState = state.fileState.status === 'ready' ? state.fileState.data : null;
+  const viewerLoading = state.fileState.status === 'loading';
   const viewerError = state.fileState.status === 'error' ? state.fileState.message : null;
 
   return (

@@ -19,7 +19,7 @@ export interface ParsedSessionMetadata {
 
 /** Optional configuration for {@link parseClaudeCodeRecords}. */
 export interface ClaudeCodeParseOptions {
-  /** Maximum in-flight unresolved tool calls buffered before oldest is flushed. Default: 128. */
+  /** Maximum pending tool calls. Invalid or missing limits default to 128. */
   maxPendingToolCalls?: number;
   /** Optional callback to compute USD cost for a billable step. */
   calculateCost?: (usage: Usage, model: string | undefined) => number | null;
@@ -364,7 +364,8 @@ export async function* parseClaudeCodeRecords(
   records: AsyncIterable<JsonlRecord>,
   options: ClaudeCodeParseOptions = {},
 ): AsyncGenerator<Step> {
-  const maxPending = options.maxPendingToolCalls ?? 128;
+  const limit = options.maxPendingToolCalls ?? 128;
+  const maxPending = Number.isSafeInteger(limit) && limit > 0 ? limit : 128;
   const seenMessageIds = new Set<string>();
   const pendingQueue: PendingToolEntry[] = [];
   const pendingById = new Map<string, PendingToolEntry>();

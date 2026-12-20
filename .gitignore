@@ -15,4 +15,10 @@ coverage/
 files.zip
 packages/cli/examples/
 packages/cli/README.md
+packages/cli/CHANGELOG.md
+packages/cli/RELEASE_NOTES.md
+packages/cli/skills/
 packages/cli/LICENSE
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

@@ -74,8 +74,43 @@ describe('SessionList', () => {
     expect(screen.getByText('$0.08')).toBeInTheDocument();
     expect(screen.getByText('N/A')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Fix auth bug'));
+    fireEvent.click(screen.getByRole('button', { name: /Open Fix auth bug/ }));
     expect(onSelect).toHaveBeenCalledWith('sess-alpha');
+  });
+
+  it('clears unavailable filters on refresh and exposes the list state', () => {
+    const props = { loading: false, error: null, onRetry: vi.fn(), onSelectSession: vi.fn() };
+    const mixed = sampleSessions.map((s, i) => (i === 0 ? { ...s, adapter: 'codex' } : s));
+    const { rerender } = render(<SessionList {...props} sessions={mixed} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Codex (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    rerender(<SessionList {...props} sessions={mixed.slice(1)} />);
+    expect(screen.getByText('Unknown model experiment')).toBeInTheDocument();
+    expect(screen.getByRole('region')).toHaveAttribute('data-state', 'ready');
+    rerender(<SessionList {...props} sessions={mixed} />);
+    expect(screen.getByRole('button', { name: 'All (2)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'All agents (2)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    rerender(<SessionList {...props} sessions={[]} />);
+    expect(screen.getByRole('region')).toHaveAttribute('data-state', 'empty');
+  });
+
+  it('can select a project literally named all', () => {
+    const sessions = sampleSessions.map((s, i) => (i === 0 ? { ...s, projectName: 'all' } : s));
+    render(
+      <SessionList
+        sessions={sessions}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    expect(screen.queryByText('Unknown model experiment')).not.toBeInTheDocument();
+    expect(screen.getByText('Fix auth bug')).toBeInTheDocument();
   });
 
   it('filters by search query and project pills', () => {

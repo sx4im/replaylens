@@ -35,7 +35,7 @@ export function parseRoute(pathname: string, search: string): AppRoute {
       view: 'session',
       sessionId,
       tab,
-      stepId: params.get('step') ?? undefined,
+      stepId: params.get('step') || undefined,
       filePath: params.get('file') ?? undefined,
       stepIndex: parsedStepIndex,
     };

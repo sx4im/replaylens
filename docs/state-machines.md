@@ -1,87 +1,114 @@
-# State Machines in ReplayLens
+# ReplayLens state machines
 
-This document catalogs every state machine in ReplayLens across `packages/web`, `packages/core`, and `packages/cli` so developers (DX) and coding agents (AX) can understand transitions, invariants, and DOM hooks without reverse-engineering scattered flags.
+Use this map to find the code that owns a transition, the event that ends it and the test that should catch a regression. Paths in each section start at the linked source directory.
 
-## Design Decision
+The inspector and diff scrubber use **explicit reducers**. Most other flows are **implicit** in React effects, event listeners, generator queues, accumulators and caches. The rows below group related transitions by owner. Stateless formatters, individual loop counters and dependency internals are outside the inventory.
 
-- **UI async & navigation flows** use explicit TypeScript discriminated unions (`AsyncState<T>`) and pure reducers (`useReducer`) with zero external state-machine libraries. Impossible states (e.g., simultaneous fresh data and error, or an async filter refresh clobbering a jumped step) are unrepresentable.
-- **Core streaming, reconstruction, detector, and export pipelines** are already pure, deterministic, and >90% branch-covered; they stay lean without abstraction bloat and are formally documented here.
-- **AX DOM hooks:** Major UI regions expose explicit `data-state` attributes (`idle`, `loading`, `error`, `empty`, `ready`, `partial`, `binary`, `missing`, `diff`, `expanded`, `collapsed`) alongside ARIA landmarks.
+## From disk to the inspector
 
----
+```mermaid
+flowchart LR
+  A[Discover or open a file] --> B[Frame JSONL]
+  B --> C[Pair calls and attribute usage]
+  C --> D[Summarize and detect waste]
+  D --> E[Session detail cache]
+  D --> F[CLI check or Node API]
+  E --> G[Timeline and findings]
+  E --> H[Lazy file timeline]
+  H --> I[Diff scrubber]
+  D --> J[Export snapshots and trim]
+  J --> K[Offline viewer]
+```
 
-## Web UI State Machines (`packages/web`)
+**Refresh ordering matters.** The web app requests the summary first. A manual refresh tells the server to rescan disk. Only a ready summary enables the step list, selected detail, findings and files requests. Otherwise a fast dependent request could read the previous discovery cache. Scrubbing waits for the files overview in turn. [App.test.tsx](../packages/web/src/App.test.tsx) holds the rescan open to exercise this ordering.
 
-### 1. Application Inspector Machine (`packages/web/src/state/inspector-machine.ts`)
+## [Web inspector](../packages/web/src)
 
-- **States:**
-  - `route`: `{ view: 'sessions' }` | `{ view: 'session', sessionId, tab: 'timeline' | 'diff' | 'findings', stepId?, filePath?, stepIndex? }`
-  - `sessions`, `sessionDetail`, `steps`, `stepDetail`: `AsyncState<T>` (`idle` -> `loading` -> `ready` | `error`)
-  - `pinnedStepId`: `string | null` — protects an explicitly requested step (from URL `?step=` or Findings `#step` jump) from being overwritten by stale in-flight `STEPS_LOADED` responses.
-  - `mobileDetailOpen`: `boolean` — controls slide-over `StepDetailPanel` on `< 768px` viewports.
-  - `shortcutsOpen`: `boolean` — gates global navigation shortcuts when open.
-- **Key atomic transitions:**
-  - `JUMP_TO_STEP(stepId)` atomically switches `tab: 'timeline'`, resets `filters` & `debouncedQuery`, pins `selectedStepId = pinnedStepId = stepId`, and opens mobile detail drawer.
-  - `OPEN_IN_DIFF(filePath, stepIndex)` switches `tab: 'diff'` carrying BOTH `filePath` and exact `stepIndex`.
-  - `RETRY_SESSIONS` / `RETRY_SESSION` / `RETRY_STEP_DETAIL` increment fetch nonces and transition back to `loading`.
+| Flow and owner                                                                            | Transitions and invariants                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Route and history · `router.ts`, `App.tsx`                                                | Home ↔ session. On a session, choose timeline, diff or findings. Parse on boot and browser navigation. Replace history for a step-only change, push for a different view. An empty step is absent. A malformed session escape falls back to home.                                                |
+| Session boundary · `state/inspector-machine.ts`                                           | A different session or home resets filters, pins, step indices, detail, drawer and help. The session list and its retry counter survive. A tab change keeps the current session’s selection.                                                                                                     |
+| Requests · `state/async-state.ts`, `App.tsx`                                              | Idle → loading → ready or error. Retry counters restart effects. Lists and summaries can display a previous value during loading. Cleanup aborts requests and completion handlers ignore aborted work. A session or steps error has a session retry. A detail error has an independent retry.    |
+| Discovery list · `components/SessionList.tsx`                                             | Loading → error, empty or ready. Query, project and adapter intersect before sorting by time, tokens, cost or findings. A successful rescan clears unavailable options. A null filter means any value, so a project named `all` remains selectable.                                              |
+| Timeline query · `components/FilterBar.tsx`, `App.tsx`                                    | Kinds, path, errors and findings affect the next request. Typing replaces a 140 ms timer. A findings jump clears both the typed and applied queries. The UI requests one page of up to 50,000 rows.                                                                                              |
+| Selection and pin · `inspectorReducer`                                                    | An explicit URL or findings target stays pinned until a response includes it, a filter changes or the user picks a row. Otherwise keep a visible selection, fall back to the first row or clear it. A linked URL follows the fallback. Step indices accumulate across filters for finding chips. |
+| Virtual timeline · `components/Timeline.tsx`                                              | Loading → empty or virtual list. A selection change scrolls to its visible row. IDs identify steps, while filtered positions and original step indices can differ.                                                                                                                               |
+| Detail and drawer · `components/StepDetailPanel.tsx`, `selectStep`                        | A new ID invalidates old detail immediately. Only matching detail may become ready. A click, linked timeline step or finding can open the mobile drawer. Close works during loading, failure and success. Overview and raw JSON are local tabs.                                                  |
+| Findings · `components/FindingsView.tsx`                                                  | Wait for the session → load → retryable error, no findings or results. Severity filters the report. Each card can expand its step chips. A jump switches to timeline, resets filters, pins the target and opens detail in one action.                                                            |
+| File overview · `state/diff-scrubber-machine.ts`                                          | Load → error, no files or selected file. Start at the linked file and index when available, otherwise the first mutation or a file fallback. Selecting a file seeks its last mutation. A refresh retains the live cursor when possible.                                                          |
+| Diff cursor and snapshot · `moveCursor`, `components/DiffScrubber.tsx`                    | Slider or bracket → clamped integer index. Brackets seek the nearest mutation for this file, then fall back one step. The same file and index are a no-op. A new pair clears the snapshot immediately. Ignore mismatched responses. Retry reloads the same pair.                                 |
+| Comparison · `components/DiffViewer.tsx`                                                  | Previous step ↔ session start selects an existing diff locally. Render loading, error or empty first, then binary, partial, missing or diff. A partial patch shows only recorded evidence.                                                                                                       |
+| Output and clipboard · `components/CodeBlock.tsx`, `hooks/useClipboard.ts`                | A new value resets expansion according to the collapse policy. Copy uses the full value. Idle → copying → copied or failed → idle after 1.5 seconds. Changing the text or step invalidates an outstanding write.                                                                                 |
+| Keyboard and help · `hooks/useKeyboardNav.ts`, `components/ShortcutHelpModal.tsx`         | Session shortcuts respect text inputs and browser modifiers. Arrow navigation already handled by a control stays local. Help traps Tab, blocks background shortcuts including diff brackets, and restores focus on close. Escape also dismisses mobile detail.                                   |
+| Choice and export menus · `components/DropdownSelect.tsx`, `components/TopBar.tsx`        | Closed → open. Dropdown arrows move the active option before commit. Enter or Space commits, Escape cancels. Outside clicks dismiss. Export offers paths redacted or retained.                                                                                                                   |
+| Theme and recovery · `../public/theme-init.js`, `App.tsx`, `components/ErrorBoundary.tsx` | Apply saved light or default dark before paint. Persist toggles when storage is available. A render exception replaces the inspector with reload and home actions.                                                                                                                               |
 
-### 2. Diff Scrubber Machine (`packages/web/src/state/diff-scrubber-machine.ts`)
+For automation, prefer roles and names. Check `aria-pressed` on filters and comparison buttons, `aria-expanded` on menus, and `aria-busy` on the session main region during summary and step requests. Scope `data-state` to the relevant region. A ready scrubber can contain a loading snapshot. The responsive layout can mount a hidden detail panel alongside the visible drawer.
 
-- **States:**
-  - `overview`: `AsyncState<FilesOverviewResponse>`
-  - `fileState`: `AsyncState<FileStateResponse>`
-  - `mode`: `'previous' | 'session_start'`
-  - `stepIndex`: integer strictly clamped to `[0, maxStep]`
-- **Invariants:**
-  - `FILE_STATE_ERROR` transitions `fileState` to `{ status: 'error', message }` instead of silently preserving stale diffs, with explicit `RETRY_FILE_STATE`.
-  - `SELECT_FILE` clears stale `fileState` to `loading` and jumps to that file's latest mutation step.
-  - `DiffViewer` renders explicit `data-state`: `loading` | `error` | `empty` | `binary` | `partial` | `missing` | `diff`.
+**Checks** · [Inspector reducer](../packages/web/src/state/inspector-machine.test.ts), [diff reducer](../packages/web/src/state/diff-scrubber-machine.test.ts), [session list](../packages/web/src/components/SessionList.test.tsx), [detail and copy](../packages/web/src/components/StepDetailPanel.test.tsx), [keyboard and focus](../packages/web/src/components/a11y.test.tsx).
 
-### 3. Findings View Machine (`packages/web/src/components/FindingsView.tsx`)
+## [Streaming, accounting and reconstruction](../packages/core/src)
 
-- **States:** `AsyncState<FindingsResponse>` × `severityFilter: 'all' | 'high' | 'warning' | 'info'`.
-- **DOM `data-state`:** `loading` | `error` (with Retry) | `empty` | `ready`.
+| Flow and owner                                                           | Transitions and invariants                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Adapter selection · `adapters/registry.ts`, each adapter’s `discover.ts` | Claude Code and Codex start registered. Registering an ID sets its implementation. Discovery walks candidate locations, filters sidechains and yields session references. Codex inspects the file head for metadata.                                                                                                          |
+| Byte framing · `jsonl/reader.ts`                                         | Empty → partial chunks → newline or EOF → decoded record. Remove trailing CR and first-line BOM, skip blank lines and preserve bad JSON with its offset. Offsets count bytes across chunks. Memory depends on the longest pending line.                                                                                       |
+| Tool pairing · both `adapters/*/parse.ts`                                | Enqueue unresolved calls by ID. Results enrich matching entries. Resolved entries wait until the queue prefix can drain. Overflow emits the oldest entry, even if unresolved. Invalid limits fall back to 128. Flush remaining entries at EOF. Assign indices on emission.                                                    |
+| Claude usage · `parseClaudeCodeRecords`                                  | One message can produce several content blocks. Claim usage once per message ID within a 4,096-ID FIFO window. Results can add output, file evidence, duration and error status to earlier calls.                                                                                                                             |
+| Codex context and duplicate messages · `parseCodexRecords`               | Session and turn metadata update model and working directory. Track prompt, answer and reasoning text to merge mirrored records. Tool boundaries, task or turn starts and completions, and turn aborts reset the text history.                                                                                                |
+| Codex usage · `extractUsageDelta`, `attachTokenCountUsage`               | Use `token_count` deltas. Overlapping `token_usage_record` snapshots leave tool pairing and usage untouched. A reset starts a new baseline. Fall back to last usage if needed. Attach to a deferred step or queued call that lacks usage, otherwise accumulate for a later step. Emit leftover usage as a system step at EOF. |
+| Codex patches · `parseApplyPatch`, `emitApplyPatchSteps`                 | Parse add, update or delete sections, optional move and hunks. Flush a hunk at its boundary. One call can queue several file steps, which share the result.                                                                                                                                                                   |
+| Session and pricing · `session/summarize.ts`, `pricing/calculator.ts`    | Collect title, time extrema, model buckets, usage and unknown counts. Try exact model, normalized name, then longest hyphen-boundary prefix. No billable usage gives zero. Unpriced-only usage gives null. Mixed pricing keeps the known subtotal and unknown flag.                                                           |
+| File history · `diff/reconstruct.ts`                                     | Missing, unchanged, created, modified, renamed or deleted. Skip failed steps. Distinguish an unknown base from a known absent file. A full read or write can establish content. An unmatched edit preserves partial evidence. Binary content has its own representation.                                                      |
+| Shell operations · `diff/shell-fs-ops.ts`                                | Track quoting and option termination while recognizing recorded move and removal commands, including Git variants. Move carries known text to the destination. No recorded command is executed.                                                                                                                               |
+| Diff generation · `diff/unified-diff.ts`                                 | Trim shared prefix and suffix, compare the middle, then assemble hunks and counts. Large inputs can trigger truncation. A bounded replacement fallback protects the longest-common-subsequence calculation.                                                                                                                   |
 
-### 4. Step Detail Inspector (`packages/web/src/components/StepDetailPanel.tsx`)
+**Checks** · [Framing](../packages/core/src/jsonl/reader.test.ts), [Claude](../packages/core/src/adapters/claude-code/parse.test.ts), [Codex](../packages/core/src/adapters/codex/parse.test.ts), [file history](../packages/core/src/diff/reconstruct.test.ts), [streaming performance](../packages/core/src/perf/streaming-perf.test.ts).
 
-- **States:** `AsyncState<StepDetail>` × `tab: 'overview' | 'raw'`.
-- **DOM `data-state`:** `loading` | `error` (with Retry) | `empty` | `ready`.
+## [Waste detectors](../packages/core/src/detectors)
 
-### 5. CodeBlock Collapse & Clipboard Machine (`packages/web/src/components/CodeBlock.tsx`)
+| Flow and owner                        | Trigger and reset                                                                                                                                                                                     |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reads · `repeated-read.ts`            | Collect reads per normalized path. An edit, write or EOF closes the group. Report overlapping clusters of at least three reads. Separate non-overlapping pages.                                       |
+| Commands · `failing-command.ts`       | Group failures by executable and token Jaccard similarity ≥ 0.7. A matching non-failure or EOF closes a cluster. Report at least three failures.                                                      |
+| Progress · `no-progress.ts`           | Skip system steps. A user message, edit, write or EOF closes the run. Report at least 15 steps.                                                                                                       |
+| Output · `oversized-output.ts`        | Classify each eligible tool output independently. Warning starts at 32 KiB and high severity requires more than 128 KiB. There is no streak.                                                          |
+| Report · `runner.ts`, `waste-cost.ts` | Record a detector exception and continue. Deduplicate steps and message IDs per finding and across the session. Sort by severity and earliest step. Summing cards can double-count overlapping waste. |
 
-- **States:** `expanded: boolean` (derived from `defaultCollapsed` / line+byte threshold, reset whenever `content` changes) × `copyStatus: 'idle' | 'copied' | 'failed'` (with timer cleanup on unmount).
-- **DOM `data-state`:** `expanded` | `collapsed`.
+Each detector has an adjacent test. [Waste attribution](../packages/core/src/detectors/waste-cost.test.ts) and [runner isolation](../packages/core/src/detectors/runner.test.ts) cover the combined report.
 
-### 6. Keyboard Navigation & Modal Gate (`packages/web/src/hooks/useKeyboardNav.ts`)
+## [CLI, API and local server](../packages/cli/src)
 
-- **States:** `disabled` | `input-focused` (only `Escape` blurs) | `modal-open` (only `Escape` and `?` fire; `j`/`k`/`g`/`G`/`/`/`1`/`2`/`3`/`[`/`]` blocked) | `active`.
+| Flow and owner                                                              | Transitions and invariants                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command selection · `cli.ts`, `bin.ts`                                      | Parse → help, version, serve, check, export or invalid arguments. Serve chooses demo, a direct file, a directory or default discovery. The binary forwards nonzero exit codes.                                                                                             |
+| Target resolution · `session-resolver.ts`                                   | Try a direct file, otherwise discover and match by ID. Group adapter claims by resolved path and inspect the head to disambiguate. Sort by newest modification time, then ID. A missing target stays distinct from a parsing error.                                        |
+| Server lifetime · `startServerWithFallback`, `open-browser.ts`, `server.ts` | Bind loopback → optionally launch a browser → wait → close on SIGINT or SIGTERM. A busy default port tries ten successors then port zero. An explicit busy port fails. Browser launch is best effort.                                                                      |
+| HTTP handling · `server.ts`, `security.ts`                                  | Apply headers → validate Host, Origin, method and URL → API or static asset or SPA fallback. Reject disallowed requests before reading a session. The browser API client converts unsuccessful responses to `ApiError`.                                                    |
+| Discovery cache · `SessionStore.discoverRefs`                               | Cold → scan → reuse for two seconds. Refresh, expiry or invalidation forces a rescan. A missing ID gets one fresh lookup unless already refreshing. Invalidating discovery leaves parsed data subject to freshness checks.                                                 |
+| Pricing promise · `SessionStore.getPricingTable`                            | First read → shared promise → retained success. Failure clears the promise and propagates the error. A later request can read a repaired file.                                                                                                                             |
+| Summary and detail caches · `session-store.ts`                              | Validate path, modification time and size for a cached ID. Separate in-flight maps share concurrent summary or detail work and clear on settlement. Detail hits refresh recency. Evict the oldest beyond four details by default. Summary listing uses up to four workers. |
+| Detail hydration · `getStepDetail`, `ensureFileTimeline`                    | Store lightweight steps, read raw event and paired result offsets on demand. Parse JSON or preserve the line as text. A missing ID returns null. Build file history once per cached detail on the first file request.                                                      |
+| Programmatic calls · `api.ts`                                               | Inspect resolves target and pricing, streams steps, optionally retains raw data and runs detectors. Analyze omits raw data and evaluates a threshold. Export requests raw data and can write a file.                                                                       |
+| Check gate · `check-cmd.ts`                                                 | Explicit target or latest session → report → optional severity comparison. Exit 0 for pass or no gate, 2 for findings at or above the threshold and 1 for operational failure. JSON and terminal output use the same decision.                                             |
+| Export command · `export-cmd.ts`                                            | Print the privacy warning to stderr before resolving the target. Stream and analyze → build HTML → create destination directory → write → report size and truncation. The HTTP download and Node API have separate entry points.                                           |
 
----
+**Checks** · [Server and caches](../packages/cli/src/server.test.ts), [dual discovery](../packages/cli/src/dual-adapter.test.ts), [check](../packages/cli/src/check-cmd.test.ts), [Node API](../packages/cli/src/api.test.ts), [packed CLI](../packages/cli/src/pack-smoke.test.ts).
 
-## Core & CLI State Machines (`packages/core`, `packages/cli`)
+## [Export and offline viewer](../packages/core/src/export)
 
-### 7. Byte-Chunk JSONL Framer (`packages/core/src/jsonl/reader.ts`)
+| Flow and owner                                          | Transitions and invariants                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bundle · `html-export.ts`, `redact.ts`                  | Build file snapshots, clone payloads, optionally redact paths, apply the budget, escape embedded JSON, render and measure UTF-8 bytes. Content can still contain secrets after path redaction. Inspect a replay before sharing.                                                                            |
+| Size budget · `truncate.ts`                             | Cap strings → omit non-unknown raw payloads → tighten caps and shorten hunks → compact inputs and snapshots → drop snapshots and reduce remaining output. Stop early when the JSON estimate fits. The final HTML can exceed that estimate after escaping or when retained records alone exceed the budget. |
+| Offline shell · `viewer-template.ts`                    | Boot from embedded data with dark theme and timeline. Track requested and mounted tabs independently. Rebuild the tab body on a tab change. Theme toggles stay in memory.                                                                                                                                  |
+| Offline timeline and findings · `updateTimelineContent` | Combine query, kind, errors and findings. Retain a visible selection or choose the first match or none. Keyboard navigation moves within filtered results. Raw display is shared and expansion is per step. A finding jump clears filters, selects a step and remounts timeline.                           |
+| Offline diff · `getSnapshot`, `updateDiffContent`       | Start on the first mutation when present. A file click seeks its latest mutation. Select the latest embedded snapshot at or before the slider position and switch the comparison locally. Missing snapshots cannot trigger a server fetch.                                                                 |
 
-- **States:** `empty-buffer` <-> `accumulating-partial-line` -> `line-complete` (strips trailing `\r`, parses JSON or emits `{ ok: false, raw }`) -> `eof-flush`.
-- **Invariant:** Memory bounded by the length of the single longest line; UTF-8 byte offsets are exact across chunk boundaries.
+**Checks** · [HTML generation](../packages/core/src/export/html-export.test.ts), [redaction](../packages/core/src/export/redact.test.ts), [budget escalation](../packages/core/src/export/truncation.test.ts). For changes inside the embedded script, open an exported demo in a browser and exercise filtering, finding jumps, comparison mode and the slider with the server stopped.
 
-### 8. Pending Tool-Call Pairing Queue (`packages/core/src/adapters/claude-code/parse.ts`)
+## Recheck a change
 
-- **States:** `idle` -> `pending-unresolved` (bounded FIFO `maxPending = 128`) -> `resolved-waiting-prefix` -> `flushed`.
-- **Invariants:** Non-tool steps flush all pending entries first; queue overflow evicts oldest entry; `seenMessageIds` FIFO window (4096) deduplicates repeated assistant `usage` blocks.
-
-### 9. Per-File Reconstruction Lifecycle (`packages/core/src/diff/reconstruct.ts`)
-
-- **States:** `missing` | `unchanged` | `created` | `modified` | `renamed` | `deleted`, orthogonally qualified by reconstruction confidence (`known` | `partial`) and content type (`text` | `binary`).
-- **Invariant:** Whenever base file content is unknown or an edit snippet fails to match prior state, transitions to `partial: true` with `recordedPatch` preserved — never fabricates full-file diff context.
-
-### 10. Waste Detector Streak Accumulators (`packages/core/src/detectors/`)
-
-- `repeated-read`: per-file overlapping-range read cluster (`0` -> `1..2` -> `>=3` emit; resets on `file_edit`/`file_write`; non-overlapping pagination slices stay separate).
-- `failing-command-retry`: per-command-signature cluster (same executable + Jaccard >= 0.7; `0` -> `1..2` -> `>=3` emit; resets on passing exit code 0).
-- `no-progress-stretch`: consecutive non-mutating agent steps (`0..14` -> `>=15` emit; ignores `system`; resets on `file_edit`, `file_write`, or `user_message`).
-
-### 11. Export Budget Escalation & SessionStore Cache (`packages/core/src/export/truncate.ts`, `packages/cli/src/session-store.ts`)
-
-- **Export truncation:** `Stage 1 (per-step cap)` -> `Stage 2 (strip non-unknown raw)` -> `Stage 3 (halve cap + cap diff hunks)` -> `Stage 4 (compact inputs/snapshots safety valve)`. Stops at the first stage fitting within `--max-export-mb`.
-- **SessionStore cache:** `cold` -> `cached(mtimeMs)` -> `stale(mtimeMs changed) -> reload`; `fileTimeline` lazily transitions `null -> built` on first Diff Scrubber request.
+1. Start with the owner above. Use `graft callers <symbol> --depth all` for other consumers. Search embedded JavaScript by literal with `graft grep` because its functions live in a template string.
+2. Write the shortest event sequence that breaks the invariant. For async work, resolve an old request after its replacement. For streams, check early EOF and a full queue. For caches, check the next request after failure.
+3. Run `pnpm exec vitest run <test-path>`, then `pnpm run format:check` and `bash scripts/verify.sh`. Coverage measures core only. A passing reducer test alone cannot verify focus, history, fetch ordering or the offline viewer.

@@ -17,7 +17,7 @@ export interface KeyboardNavHandlers {
   onNextDiffStep?: () => void;
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
@@ -34,7 +34,7 @@ export function useKeyboardNav(handlers: KeyboardNavHandlers): void {
     if (!handlers.enabled) return;
 
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
 

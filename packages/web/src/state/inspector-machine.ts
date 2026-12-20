@@ -6,7 +6,14 @@ import type {
 } from '../api/types.js';
 import { EMPTY_FILTERS, type TimelineFilterState } from '../components/FilterBar.js';
 import type { AppRoute, InspectorTab } from '../router.js';
-import { asyncError, asyncIdle, asyncLoading, asyncReady, type AsyncState } from './async-state.js';
+import {
+  asyncData,
+  asyncError,
+  asyncIdle,
+  asyncLoading,
+  asyncReady,
+  type AsyncState,
+} from './async-state.js';
 
 export interface StepsPayload {
   readonly items: StepSummaryItem[];
@@ -85,69 +92,56 @@ export function createInitialInspectorState(initialRoute: AppRoute): InspectorSt
     allStepIndices: {},
     selectedStepId: initialStepId,
     pinnedStepId: initialStepId,
-    stepDetail: asyncIdle(),
+    stepDetail: initialStepId ? asyncLoading() : asyncIdle(),
     stepDetailNonce: 0,
-    mobileDetailOpen: false,
+    mobileDetailOpen:
+      initialRoute.view === 'session' && initialRoute.tab === 'timeline' && !!initialStepId,
     shortcutsOpen: false,
   };
 }
 
-function getSessionId(route: AppRoute): string | null {
-  return route.view === 'session' ? route.sessionId : null;
+// A different selection must never render the previous step's detail, even for one frame.
+function selectStep(state: InspectorState, stepId: string | null) {
+  return {
+    selectedStepId: stepId,
+    stepDetail:
+      stepId === null
+        ? asyncIdle<StepDetail>()
+        : stepId === state.selectedStepId
+          ? state.stepDetail
+          : asyncLoading<StepDetail>(),
+  };
 }
 
 export function inspectorReducer(state: InspectorState, action: InspectorAction): InspectorState {
   switch (action.type) {
     case 'ROUTE_CHANGED': {
-      const prevSessionId = getSessionId(state.route);
-      const nextSessionId = getSessionId(action.route);
-      if (action.route.view === 'sessions') {
+      const { route } = action;
+      if (
+        route.view === 'sessions' ||
+        state.route.view !== 'session' ||
+        route.sessionId !== state.route.sessionId
+      ) {
         return {
-          ...state,
-          route: action.route,
-          sessionDetail: asyncIdle(),
-          steps: asyncIdle(),
-          allStepIndices: {},
-          filters: EMPTY_FILTERS,
-          debouncedQuery: '',
-          selectedStepId: null,
-          pinnedStepId: null,
-          stepDetail: asyncIdle(),
-          mobileDetailOpen: false,
+          ...createInitialInspectorState(route),
+          sessions: state.sessions,
+          sessionsNonce: state.sessionsNonce,
         };
       }
 
-      const switchingSession = prevSessionId !== nextSessionId;
-      if (switchingSession) {
-        const nextStep = action.route.stepId ?? null;
-        return {
-          ...state,
-          route: action.route,
-          sessionDetail: asyncLoading(),
-          filters: EMPTY_FILTERS,
-          debouncedQuery: '',
-          steps: asyncLoading(),
-          allStepIndices: {},
-          selectedStepId: nextStep,
-          pinnedStepId: nextStep,
-          stepDetail: asyncIdle(),
-          mobileDetailOpen: false,
-        };
-      }
-
-      const nextStepId = action.route.stepId ?? state.selectedStepId;
       return {
         ...state,
-        route: action.route,
-        selectedStepId: nextStepId,
-        pinnedStepId: action.route.stepId ?? state.pinnedStepId,
+        route,
+        ...selectStep(state, route.stepId ?? state.selectedStepId),
+        pinnedStepId: route.stepId ?? state.pinnedStepId,
+        mobileDetailOpen: route.tab === 'timeline' && !!route.stepId,
       };
     }
 
     case 'SESSIONS_LOAD':
       return {
         ...state,
-        sessions: asyncLoading(state.sessions.status === 'ready' ? state.sessions.data : undefined),
+        sessions: asyncLoading(asyncData(state.sessions) ?? undefined),
       };
 
     case 'SESSIONS_LOADED':
@@ -159,16 +153,14 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
     case 'RETRY_SESSIONS':
       return {
         ...state,
-        sessions: asyncLoading(state.sessions.status === 'ready' ? state.sessions.data : undefined),
+        sessions: asyncLoading(asyncData(state.sessions) ?? undefined),
         sessionsNonce: state.sessionsNonce + 1,
       };
 
     case 'SESSION_LOAD':
       return {
         ...state,
-        sessionDetail: asyncLoading(
-          state.sessionDetail.status === 'ready' ? state.sessionDetail.data : undefined,
-        ),
+        sessionDetail: asyncLoading(asyncData(state.sessionDetail) ?? undefined),
       };
 
     case 'SESSION_LOADED':
@@ -180,10 +172,8 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
     case 'RETRY_SESSION':
       return {
         ...state,
-        sessionDetail: asyncLoading(
-          state.sessionDetail.status === 'ready' ? state.sessionDetail.data : undefined,
-        ),
-        steps: asyncLoading(state.steps.status === 'ready' ? state.steps.data : undefined),
+        sessionDetail: asyncLoading(asyncData(state.sessionDetail) ?? undefined),
+        steps: asyncLoading(asyncData(state.steps) ?? undefined),
         sessionNonce: state.sessionNonce + 1,
       };
 
@@ -203,7 +193,7 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
     case 'STEPS_LOAD':
       return {
         ...state,
-        steps: asyncLoading(state.steps.status === 'ready' ? state.steps.data : undefined),
+        steps: asyncLoading(asyncData(state.steps) ?? undefined),
       };
 
     case 'STEPS_LOADED': {
@@ -232,9 +222,16 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
         ...state,
         steps: asyncReady({ items, total: action.total }),
         allStepIndices: mergedIndices,
-        selectedStepId: nextSelected,
+        ...selectStep(state, nextSelected),
         pinnedStepId: nextPinned,
-        stepDetail: nextSelected === null ? asyncIdle() : state.stepDetail,
+        mobileDetailOpen: state.mobileDetailOpen && nextSelected !== null,
+        route:
+          state.route.view === 'session' &&
+          state.route.tab === 'timeline' &&
+          state.route.stepId &&
+          state.route.stepId !== nextSelected
+            ? { ...state.route, stepId: nextSelected ?? undefined }
+            : state.route,
       };
     }
 
@@ -242,11 +239,11 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
       return { ...state, steps: asyncError(action.message) };
 
     case 'SELECT_STEP':
+      if (state.route.view !== 'session' || state.route.tab !== 'timeline') return state;
       return {
         ...state,
-        route:
-          state.route.view === 'session' ? { ...state.route, stepId: action.stepId } : state.route,
-        selectedStepId: action.stepId,
+        route: { ...state.route, stepId: action.stepId },
+        ...selectStep(state, action.stepId),
         pinnedStepId: null,
         mobileDetailOpen: action.openMobileDrawer ? true : state.mobileDetailOpen,
       };
@@ -260,6 +257,7 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
       };
 
     case 'STEP_DETAIL_LOADED':
+      if (action.detail.id !== state.selectedStepId) return state;
       return { ...state, stepDetail: asyncReady(action.detail) };
 
     case 'STEP_DETAIL_ERROR':
@@ -284,7 +282,7 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
         },
         filters: EMPTY_FILTERS,
         debouncedQuery: '',
-        selectedStepId: action.stepId,
+        ...selectStep(state, action.stepId),
         pinnedStepId: action.stepId,
         mobileDetailOpen: true,
       };

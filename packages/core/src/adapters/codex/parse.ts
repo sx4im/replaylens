@@ -22,7 +22,7 @@ export interface CodexSessionMetadata {
 
 /** Optional configuration for {@link parseCodexRecords}. */
 export interface CodexParseOptions {
-  /** Maximum in-flight unresolved tool calls buffered before oldest is flushed. Default: 128. */
+  /** Maximum pending tool calls. Invalid or missing limits default to 128. */
   maxPendingToolCalls?: number;
   /** Optional callback to compute USD cost for a billable step. */
   calculateCost?: (usage: Usage, model: string | undefined) => number | null;
@@ -67,6 +67,7 @@ const KNOWN_EVENT_MSG_BOOKKEEPING = new Set<string>([
   'exited_review_mode',
   'undo_completed',
   'thread_rolled_back',
+  'thread_settings_applied',
   'plan_update',
   'shutdown_complete',
   'deprecation_notice',
@@ -530,7 +531,8 @@ export async function* parseCodexRecords(
   records: AsyncIterable<JsonlRecord>,
   options: CodexParseOptions = {},
 ): AsyncGenerator<Step> {
-  const maxPending = options.maxPendingToolCalls ?? 128;
+  const limit = options.maxPendingToolCalls ?? 128;
+  const maxPending = Number.isSafeInteger(limit) && limit > 0 ? limit : 128;
   const pendingQueue: PendingToolEntry[] = [];
   const pendingById = new Map<string, PendingToolEntry[]>();
 
@@ -544,6 +546,12 @@ export async function* parseCodexRecords(
   let lastUserText: string | null = null;
   let lastAssistantText: string | null = null;
   let lastReasoningText: string | null = null;
+
+  function resetMessageDedup(): void {
+    lastUserText = null;
+    lastAssistantText = null;
+    lastReasoningText = null;
+  }
 
   function assignIndex(step: Step): Step {
     step.index = nextIndex;
@@ -823,6 +831,11 @@ export async function* parseCodexRecords(
     const payload = isRecord(obj['payload']) ? obj['payload'] : undefined;
     const lineId = `line-${rec.lineNumber}`;
 
+    // Codex can write these snapshots between a call and its result. token_count
+    // remains the usage source so overlapping snapshots never bill twice.
+    if (recordType === 'world_state' && payload && 'state' in payload) continue;
+    if (recordType === 'token_usage_record' && isRecord(payload?.['usage'])) continue;
+
     if (recordType === 'session_meta') {
       if (payload) {
         const meta: Partial<CodexSessionMetadata> = {};
@@ -898,6 +911,17 @@ export async function* parseCodexRecords(
 
     if (recordType === 'event_msg' && payload && typeof payload['type'] === 'string') {
       const eventType = payload['type'];
+
+      // Dual writes can repeat within a turn. A new turn can legitimately repeat a prompt.
+      if (
+        eventType === 'task_started' ||
+        eventType === 'turn_started' ||
+        eventType === 'task_complete' ||
+        eventType === 'turn_complete' ||
+        eventType === 'turn_aborted'
+      ) {
+        resetMessageDedup();
+      }
 
       if (eventType === 'token_count') {
         const info = isRecord(payload['info']) ? payload['info'] : undefined;
@@ -1043,6 +1067,8 @@ export async function* parseCodexRecords(
       const itemType = payload['type'];
       const itemId = asString(payload['id']) ?? lineId;
 
+      if (itemType === 'additional_tools' && Array.isArray(payload['tools'])) continue;
+
       if (itemType === 'message') {
         const role = asString(payload['role']);
         if (role === 'developer' || role === 'system') continue;
@@ -1134,9 +1160,7 @@ export async function* parseCodexRecords(
       }
 
       if (itemType === 'function_call') {
-        lastUserText = null;
-        lastAssistantText = null;
-        lastReasoningText = null;
+        resetMessageDedup();
 
         const toolName = asString(payload['name']) ?? 'tool';
         const callId = asString(payload['call_id']) ?? `${itemId}-call`;
@@ -1222,9 +1246,7 @@ export async function* parseCodexRecords(
       }
 
       if (itemType === 'custom_tool_call') {
-        lastUserText = null;
-        lastAssistantText = null;
-        lastReasoningText = null;
+        resetMessageDedup();
 
         const toolName = asString(payload['name']) ?? 'custom_tool';
         const callId = asString(payload['call_id']) ?? `${itemId}-custom`;
@@ -1274,9 +1296,7 @@ export async function* parseCodexRecords(
       }
 
       if (itemType === 'local_shell_call') {
-        lastUserText = null;
-        lastAssistantText = null;
-        lastReasoningText = null;
+        resetMessageDedup();
         yield* flushDeferred();
 
         const callId = asString(payload['call_id']) ?? `${itemId}-shell`;
@@ -1306,9 +1326,7 @@ export async function* parseCodexRecords(
       }
 
       if (itemType === 'web_search_call') {
-        lastUserText = null;
-        lastAssistantText = null;
-        lastReasoningText = null;
+        resetMessageDedup();
         yield* flushAllPending();
 
         const action = isRecord(payload['action']) ? payload['action'] : {};

@@ -32,20 +32,16 @@ export type DiffScrubberAction =
   | { type: 'JUMP_PREV_MUTATION' }
   | { type: 'JUMP_NEXT_MUTATION' }
   | { type: 'SET_MODE'; mode: DiffMode }
-  | { type: 'FILE_STATE_LOAD' }
   | { type: 'FILE_STATE_LOADED'; state: FileStateResponse }
   | { type: 'FILE_STATE_ERROR'; message: string }
   | { type: 'RETRY_FILE_STATE' };
 
-export function createInitialDiffScrubberState(
-  initialFilePath?: string,
-  initialStepIndex?: number,
-): DiffScrubberState {
+export function createInitialDiffScrubberState(): DiffScrubberState {
   return {
     overview: asyncLoading(),
     overviewNonce: 0,
-    selectedFile: initialFilePath ?? null,
-    stepIndex: initialStepIndex !== undefined && initialStepIndex >= 0 ? initialStepIndex : 0,
+    selectedFile: null,
+    stepIndex: 0,
     mode: 'previous',
     fileState: asyncIdle(),
     fileStateNonce: 0,
@@ -60,6 +56,17 @@ function getMaxStep(overview: AsyncState<FilesOverviewResponse>): number {
 function clampStep(value: number, maxStep: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(maxStep, Math.trunc(value)));
+}
+
+function moveCursor(
+  state: DiffScrubberState,
+  index: number,
+  file = state.selectedFile,
+): DiffScrubberState {
+  if (state.overview.status !== 'ready' || !file) return state;
+  const stepIndex = clampStep(index, getMaxStep(state.overview));
+  if (file === state.selectedFile && stepIndex === state.stepIndex) return state;
+  return { ...state, selectedFile: file, stepIndex, fileState: asyncLoading() };
 }
 
 export function diffScrubberReducer(
@@ -77,21 +84,15 @@ export function diffScrubberReducer(
     case 'OVERVIEW_LOADED': {
       const data = action.overview;
       const maxStep = Math.max(0, (data.totalSteps ?? 1) - 1);
-      const preferredFile =
-        action.initialFilePath && data.files.includes(action.initialFilePath)
-          ? action.initialFilePath
-          : null;
-      const selectedFile = preferredFile ?? data.mutations[0]?.filePath ?? data.files[0] ?? null;
-
-      let stepIndex: number;
-      if (action.initialStepIndex !== undefined) {
-        stepIndex = clampStep(action.initialStepIndex, maxStep);
-      } else {
-        const firstMut = selectedFile
-          ? data.mutations.find((m) => m.filePath === selectedFile)
-          : data.mutations[0];
-        stepIndex = clampStep(firstMut ? firstMut.stepIndex : maxStep, maxStep);
-      }
+      // A refresh keeps the live cursor. Route hints only seed a newly mounted scrubber.
+      const preferred = state.selectedFile ?? action.initialFilePath;
+      const selectedFile =
+        preferred && data.files.includes(preferred)
+          ? preferred
+          : (data.mutations[0]?.filePath ?? data.files[0] ?? null);
+      const firstMutation = data.mutations.find((m) => m.filePath === selectedFile);
+      const requestedStep = state.selectedFile ? state.stepIndex : action.initialStepIndex;
+      const stepIndex = clampStep(requestedStep ?? firstMutation?.stepIndex ?? maxStep, maxStep);
 
       return {
         ...state,
@@ -117,30 +118,13 @@ export function diffScrubberReducer(
       };
 
     case 'SELECT_FILE': {
-      if (state.overview.status !== 'ready') {
-        return { ...state, selectedFile: action.filePath };
-      }
-      const maxStep = getMaxStep(state.overview);
+      if (state.overview.status !== 'ready') return state;
       const fileMuts = state.overview.data.mutations.filter((m) => m.filePath === action.filePath);
-      const lastMut = fileMuts[fileMuts.length - 1];
-      const nextStep = lastMut ? clampStep(lastMut.stepIndex, maxStep) : state.stepIndex;
-      return {
-        ...state,
-        selectedFile: action.filePath,
-        stepIndex: nextStep,
-        fileState: asyncLoading(),
-      };
+      return moveCursor(state, fileMuts.at(-1)?.stepIndex ?? state.stepIndex, action.filePath);
     }
 
-    case 'SET_STEP_INDEX': {
-      const maxStep = getMaxStep(state.overview);
-      const clamped = clampStep(action.stepIndex, maxStep);
-      if (clamped === state.stepIndex) return state;
-      return {
-        ...state,
-        stepIndex: clamped,
-      };
-    }
+    case 'SET_STEP_INDEX':
+      return moveCursor(state, action.stepIndex);
 
     case 'JUMP_PREV_MUTATION': {
       if (state.overview.status !== 'ready') return state;
@@ -149,8 +133,7 @@ export function diffScrubberReducer(
         : state.overview.data.mutations;
       const prev = [...muts].reverse().find((m) => m.stepIndex < state.stepIndex);
       const nextIdx = prev ? prev.stepIndex : Math.max(0, state.stepIndex - 1);
-      if (nextIdx === state.stepIndex) return state;
-      return { ...state, stepIndex: nextIdx };
+      return moveCursor(state, nextIdx);
     }
 
     case 'JUMP_NEXT_MUTATION': {
@@ -161,22 +144,18 @@ export function diffScrubberReducer(
         : state.overview.data.mutations;
       const next = muts.find((m) => m.stepIndex > state.stepIndex);
       const nextIdx = next ? next.stepIndex : Math.min(maxStep, state.stepIndex + 1);
-      if (nextIdx === state.stepIndex) return state;
-      return { ...state, stepIndex: nextIdx };
+      return moveCursor(state, nextIdx);
     }
 
     case 'SET_MODE':
       return state.mode === action.mode ? state : { ...state, mode: action.mode };
 
-    case 'FILE_STATE_LOAD':
-      return {
-        ...state,
-        fileState: asyncLoading(
-          state.fileState.status === 'ready' ? state.fileState.data : undefined,
-        ),
-      };
-
     case 'FILE_STATE_LOADED':
+      if (
+        action.state.filePath !== state.selectedFile ||
+        action.state.stepIndex !== state.stepIndex
+      )
+        return state;
       return { ...state, fileState: asyncReady(action.state) };
 
     case 'FILE_STATE_ERROR':

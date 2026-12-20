@@ -114,7 +114,9 @@ export function App() {
     dispatch({ type: 'SESSIONS_LOAD' });
     apiClient
       .listSessions(ctrl.signal, { refresh: state.sessionsNonce > 0 })
-      .then((list) => dispatch({ type: 'SESSIONS_LOADED', sessions: list }))
+      .then((list) => {
+        if (!ctrl.signal.aborted) dispatch({ type: 'SESSIONS_LOADED', sessions: list });
+      })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
         dispatch({
@@ -135,7 +137,9 @@ export function App() {
     dispatch({ type: 'SESSION_LOAD' });
     apiClient
       .getSession(activeSessionId, ctrl.signal, { refresh: state.sessionNonce > 0 })
-      .then((detail) => dispatch({ type: 'SESSION_LOADED', detail }))
+      .then((detail) => {
+        if (!ctrl.signal.aborted) dispatch({ type: 'SESSION_LOADED', detail });
+      })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
         dispatch({
@@ -146,14 +150,17 @@ export function App() {
     return () => ctrl.abort();
   }, [activeSessionId, state.sessionNonce]);
 
+  // The summary request refreshes the server's discovery cache. Dependent reads must wait for it.
+  const loadedSessionId = state.sessionDetail.status === 'ready' ? activeSessionId : null;
+
   // Load filtered steps for timeline
   useEffect(() => {
-    if (!activeSessionId) return undefined;
+    if (!loadedSessionId) return undefined;
     const ctrl = new AbortController();
     dispatch({ type: 'STEPS_LOAD' });
     apiClient
       .getSteps(
-        activeSessionId,
+        loadedSessionId,
         {
           offset: 0,
           limit: 50_000,
@@ -165,7 +172,10 @@ export function App() {
         },
         ctrl.signal,
       )
-      .then((res) => dispatch({ type: 'STEPS_LOADED', items: res.steps, total: res.total }))
+      .then((res) => {
+        if (!ctrl.signal.aborted)
+          dispatch({ type: 'STEPS_LOADED', items: res.steps, total: res.total });
+      })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
         dispatch({
@@ -175,8 +185,7 @@ export function App() {
       });
     return () => ctrl.abort();
   }, [
-    activeSessionId,
-    state.sessionNonce,
+    loadedSessionId,
     state.filters.kinds,
     state.filters.file,
     state.filters.errorsOnly,
@@ -186,14 +195,16 @@ export function App() {
 
   // Load selected step detail on demand
   useEffect(() => {
-    if (!activeSessionId || !state.selectedStepId) {
+    if (!loadedSessionId || !state.selectedStepId) {
       return undefined;
     }
     const ctrl = new AbortController();
     dispatch({ type: 'STEP_DETAIL_LOAD' });
     apiClient
-      .getStepDetail(activeSessionId, state.selectedStepId, ctrl.signal)
-      .then((detail) => dispatch({ type: 'STEP_DETAIL_LOADED', detail }))
+      .getStepDetail(loadedSessionId, state.selectedStepId, ctrl.signal)
+      .then((detail) => {
+        if (!ctrl.signal.aborted) dispatch({ type: 'STEP_DETAIL_LOADED', detail });
+      })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
         dispatch({
@@ -202,7 +213,7 @@ export function App() {
         });
       });
     return () => ctrl.abort();
-  }, [activeSessionId, state.selectedStepId, state.stepDetailNonce, state.sessionNonce]);
+  }, [loadedSessionId, state.selectedStepId, state.stepDetailNonce]);
 
   const sessionDetail = asyncData(state.sessionDetail);
   const stepsPayload = asyncData(state.steps);
@@ -317,7 +328,13 @@ export function App() {
           />
         </main>
       ) : (
-        <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
+        <main
+          aria-busy={
+            !sessionError &&
+            (state.sessionDetail.status === 'loading' || state.steps.status === 'loading')
+          }
+          className="flex-1 flex flex-col min-h-0 overflow-hidden relative"
+        >
           {sessionError ? (
             <div data-state="error" className="p-6 max-w-2xl mx-auto w-full">
               <div className="p-4 rounded border border-[var(--sem-error)]/40 bg-[var(--sem-error-bg)] text-xs flex items-start justify-between gap-3">
@@ -396,13 +413,16 @@ export function App() {
                 </>
               ) : activeTab === 'diff' ? (
                 <DiffScrubber
-                  sessionId={state.route.sessionId}
+                  key={buildRouteUrl(state.route)}
+                  sessionId={loadedSessionId}
+                  shortcutsDisabled={state.shortcutsOpen}
                   initialFilePath={state.route.filePath}
                   initialStepIndex={state.route.stepIndex}
                 />
               ) : (
                 <FindingsView
-                  sessionId={state.route.sessionId}
+                  key={state.route.sessionId}
+                  sessionId={loadedSessionId}
                   steps={stepItems}
                   stepIndexMap={state.allStepIndices}
                   onJumpToStep={handleJumpToStep}

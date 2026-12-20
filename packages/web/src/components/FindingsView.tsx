@@ -18,7 +18,7 @@ import { asyncError, asyncLoading, asyncReady, type AsyncState } from '../state/
 import { formatBytes, formatCost, formatTokens, totalTokens } from '../utils/format.js';
 
 export interface FindingsViewProps {
-  sessionId: string;
+  sessionId: string | null;
   steps?: readonly StepSummaryItem[];
   stepIndexMap?: Readonly<Record<string, number>>;
   onJumpToStep: (stepId: string) => void;
@@ -190,11 +190,14 @@ export function FindingsView({
   const [severityFilter, setSeverityFilter] = useState<FindingSeverity | 'all'>('all');
 
   useEffect(() => {
-    const ctrl = new AbortController();
     setLoadState(asyncLoading());
+    if (!sessionId) return;
+    const ctrl = new AbortController();
     apiClient
       .getFindings(sessionId, ctrl.signal)
-      .then((res) => setLoadState(asyncReady(res)))
+      .then((res) => {
+        if (!ctrl.signal.aborted) setLoadState(asyncReady(res));
+      })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return;
         setLoadState(asyncError(err instanceof Error ? err.message : String(err)));

@@ -1,13 +1,12 @@
 import { CaretDown, CaretRight, Check, Copy } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useClipboard } from '../hooks/useClipboard.js';
 import { formatBytes } from '../utils/format.js';
 import { TOKEN_CLASSES, tokenizeText, type HighlightLanguage } from '../utils/highlight.js';
 
 const COLLAPSE_LINE_THRESHOLD = 35;
 const COLLAPSE_CHAR_THRESHOLD = 4096;
 const PREVIEW_LINES = 24;
-
-type CopyStatus = 'idle' | 'copied' | 'failed';
 
 export interface CodeBlockProps {
   title: string;
@@ -27,22 +26,12 @@ export function CodeBlock({
   const initialExpanded = defaultCollapsed !== undefined ? !defaultCollapsed : !isLong;
 
   const [expanded, setExpanded] = useState(initialExpanded);
-  const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { status: copyStatus, copy } = useClipboard(content);
 
   // Reset collapse state cleanly whenever content or defaultCollapsed changes
   useEffect(() => {
     setExpanded(initialExpanded);
   }, [content, initialExpanded]);
-
-  // Clean up pending clipboard feedback timer on unmount
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   const displayedText = useMemo(() => {
     if (expanded || !isLong) {
@@ -55,26 +44,6 @@ export function CodeBlock({
   }, [content, expanded, isLong, lines]);
 
   const tokens = useMemo(() => tokenizeText(displayedText, language), [displayedText, language]);
-
-  const handleCopy = (): void => {
-    if (!navigator.clipboard) {
-      setCopyStatus('failed');
-      return;
-    }
-    void navigator.clipboard
-      .writeText(content)
-      .then(() => {
-        setCopyStatus('copied');
-        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => {
-          setCopyStatus('idle');
-          copyTimerRef.current = null;
-        }, 1400);
-      })
-      .catch(() => {
-        setCopyStatus('failed');
-      });
-  };
 
   return (
     <div
@@ -109,8 +78,16 @@ export function CodeBlock({
 
         <button
           type="button"
-          onClick={handleCopy}
-          aria-label={`Copy ${title}`}
+          onClick={copy}
+          disabled={copyStatus === 'copying'}
+          data-state={copyStatus}
+          aria-label={
+            copyStatus === 'failed'
+              ? `Copy ${title} failed`
+              : copyStatus === 'copied'
+                ? `${title} copied`
+                : `Copy ${title}`
+          }
           className="pressable inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0 whitespace-nowrap"
         >
           {copyStatus === 'copied' ? (

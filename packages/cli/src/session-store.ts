@@ -205,7 +205,10 @@ export class SessionStore {
   private getPricingTable(): Promise<PricingTable> {
     if (!this.pricingTablePromise) {
       this.pricingTablePromise = this.pricingPath
-        ? loadPricingTable(this.pricingPath)
+        ? loadPricingTable(this.pricingPath).catch((error: unknown) => {
+            this.pricingTablePromise = null;
+            throw error;
+          })
         : Promise.resolve(getDefaultPricingTable());
     }
     return this.pricingTablePromise;

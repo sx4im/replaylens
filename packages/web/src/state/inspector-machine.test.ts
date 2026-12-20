@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StepSummaryItem } from '../api/types.js';
 import { EMPTY_FILTERS } from '../components/FilterBar.js';
+import { buildRouteUrl, parseRoute } from '../router.js';
 import { createInitialInspectorState, inspectorReducer } from './inspector-machine.js';
 
 function step(id: string, index: number): StepSummaryItem {
@@ -18,6 +19,48 @@ function step(id: string, index: number): StepSummaryItem {
 }
 
 describe('inspectorReducer state machine', () => {
+  it('keeps a linked selection, its URL and its detail in sync as filters change', () => {
+    let state = createInitialInspectorState(parseRoute('/sessions/a', '?step=one'));
+    const one = step('one', 0);
+    const two = step('two', 1);
+    state = inspectorReducer(state, { type: 'STEPS_LOADED', items: [one, two], total: 2 });
+    state = inspectorReducer(state, { type: 'STEP_DETAIL_LOADED', detail: { ...one, raw: {} } });
+    state = inspectorReducer(state, { type: 'STEPS_LOADED', items: [two], total: 2 });
+    expect(buildRouteUrl(state.route)).toBe('/sessions/a?step=two');
+    expect(state.stepDetail).toEqual({ status: 'loading' });
+    state = inspectorReducer(state, { type: 'STEP_DETAIL_LOADED', detail: { ...one, raw: {} } });
+    expect(state.stepDetail.status).toBe('loading');
+    state = inspectorReducer(state, { type: 'STEPS_LOADED', items: [], total: 2 });
+    expect(buildRouteUrl(state.route)).toBe('/sessions/a');
+    expect(state.mobileDetailOpen).toBe(false);
+  });
+
+  it('ignores an empty step query and opens a real deep link on narrow screens', () => {
+    const state = createInitialInspectorState(parseRoute('/sessions/a', '?step='));
+    const loaded = inspectorReducer(state, {
+      type: 'STEPS_LOADED',
+      items: [step('a', 0)],
+      total: 1,
+    });
+    expect(loaded.selectedStepId).toBe('a');
+    expect(loaded.mobileDetailOpen).toBe(false);
+    const linked = inspectorReducer(loaded, {
+      type: 'ROUTE_CHANGED',
+      route: parseRoute('/sessions/b', '?step=b'),
+    });
+    expect(linked.mobileDetailOpen).toBe(true);
+    expect(linked.stepDetail.status).toBe('loading');
+  });
+
+  it('retains rows through refresh and ignores timeline shortcuts outside the timeline', () => {
+    let state = createInitialInspectorState(parseRoute('/sessions/a', '?tab=diff'));
+    state = inspectorReducer(state, { type: 'STEPS_LOADED', items: [step('a', 0)], total: 1 });
+    expect(inspectorReducer(state, { type: 'SELECT_STEP', stepId: 'b' })).toBe(state);
+    state = inspectorReducer(state, { type: 'RETRY_SESSION' });
+    state = inspectorReducer(state, { type: 'STEPS_LOAD' });
+    expect(state.steps).toMatchObject({ status: 'loading', previous: { total: 1 } });
+  });
+
   it('preserves pinnedStepId across async STEPS_LOADED during atomic JUMP_TO_STEP', () => {
     let state = createInitialInspectorState({
       view: 'session',

@@ -51,6 +51,63 @@ async function parseLines(lines: readonly string[], opts: CodexParseOptions = {}
 }
 
 describe('parseCodexRecords', () => {
+  it('keeps tool results paired through Codex metadata and counts usage once', async () => {
+    const usage = { input_tokens: 12, cached_input_tokens: 2, output_tokens: 3 };
+    const steps = await parseLines(
+      [
+        {
+          type: 'response_item',
+          payload: { type: 'custom_tool_call', name: 'exec', call_id: 'a', input: 'example' },
+        },
+        { type: 'token_usage_record', payload: { usage, thread_token_usage: usage } },
+        { type: 'world_state', payload: { full: true, state: {} } },
+        { type: 'event_msg', payload: { type: 'thread_settings_applied' } },
+        { type: 'response_item', payload: { type: 'additional_tools', tools: [] } },
+        {
+          type: 'response_item',
+          payload: { type: 'custom_tool_call_output', call_id: 'a', output: 'ok' },
+        },
+        { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage } } },
+        { type: 'world_state', payload: null },
+      ].map((record) => JSON.stringify(record)),
+    );
+    expect(steps.map((step) => step.kind)).toEqual(['tool_call', 'unknown', 'system']);
+    expect(steps[0]?.resultByteOffset).toBeDefined();
+    expect(steps[0]?.output).toBe('ok');
+    expect(steps[2]?.usage).toMatchObject({ inputTokens: 10, cacheReadTokens: 2, outputTokens: 3 });
+  });
+
+  it('still pairs a tool result when the pending limit is zero', async () => {
+    const steps = await parseFixture('small-codex.jsonl', { maxPendingToolCalls: 0 });
+    expect(steps.some((s) => s.resultByteOffset !== undefined)).toBe(true);
+  });
+
+  it.each(['task_started', 'turn_started', 'turn_aborted'])(
+    'retains repeated prompts across %s while merging dual writes within the turn',
+    async (boundary) => {
+      const prompt = JSON.stringify({
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'Continue' },
+      });
+      const mirror = JSON.stringify({
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Continue' }],
+        },
+      });
+      const steps = await parseLines([
+        prompt,
+        mirror,
+        JSON.stringify({ type: 'event_msg', payload: { type: boundary } }),
+        prompt,
+        mirror,
+      ]);
+      expect(steps.filter((s) => s.kind === 'user_message')).toHaveLength(2);
+    },
+  );
+
   it('parses small-codex.jsonl into normalized steps with deduplicated messages and token_count', async () => {
     const observedMeta: Partial<CodexSessionMetadata> = {};
     const steps = await parseFixture('small-codex.jsonl', {

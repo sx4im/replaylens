@@ -20,8 +20,40 @@ const overview: FilesOverviewResponse = {
 };
 
 describe('diffScrubberReducer state machine', () => {
+  it('keeps the active snapshot on re-selection and drops it immediately when scrubbing', () => {
+    let state = diffScrubberReducer(createInitialDiffScrubberState(), {
+      type: 'OVERVIEW_LOADED',
+      overview,
+      initialStepIndex: 7,
+    });
+    const snapshot = {
+      filePath: '/repo/a.ts',
+      stepIndex: 7,
+      status: 'modified' as const,
+      partial: false,
+      isBinary: false,
+      diffVsPrevious: null,
+      diffVsSessionStart: null,
+    };
+    state = diffScrubberReducer(state, { type: 'FILE_STATE_LOADED', state: snapshot });
+    expect(diffScrubberReducer(state, { type: 'SELECT_FILE', filePath: '/repo/a.ts' })).toBe(state);
+    state = diffScrubberReducer(state, { type: 'JUMP_PREV_MUTATION' });
+    expect(state.fileState).toEqual({ status: 'loading' });
+    state = diffScrubberReducer(state, { type: 'FILE_STATE_LOADED', state: snapshot });
+    expect(state.fileState.status).toBe('loading');
+    const earlier = { ...snapshot, stepIndex: 2 };
+    state = diffScrubberReducer(state, { type: 'FILE_STATE_LOADED', state: earlier });
+    expect(state.fileState.status).toBe('ready');
+    expect(diffScrubberReducer(state, { type: 'SET_STEP_INDEX', stepIndex: 0 }).fileState).toEqual({
+      status: 'loading',
+    });
+    expect(diffScrubberReducer(state, { type: 'JUMP_NEXT_MUTATION' }).fileState).toEqual({
+      status: 'loading',
+    });
+  });
+
   it('honors initialFilePath and initialStepIndex, clamps step index, and navigates mutations', () => {
-    let state = createInitialDiffScrubberState('/repo/a.ts', 7);
+    let state = createInitialDiffScrubberState();
     state = diffScrubberReducer(state, {
       type: 'OVERVIEW_LOADED',
       overview,

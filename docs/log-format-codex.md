@@ -17,7 +17,7 @@ Each line in a Codex rollout `.jsonl` file is an independent UTF-8 JSON object w
 ```json
 {
   "timestamp": "2026-04-12T10:00:00.000Z",
-  "type": "session_meta | turn_context | response_item | event_msg | compacted",
+  "type": "session_meta | turn_context | response_item | event_msg | compacted | world_state | token_usage_record",
   "payload": {}
 }
 ```
@@ -29,6 +29,7 @@ Each line in a Codex rollout `.jsonl` file is an independent UTF-8 JSON object w
 | `response_item`                        | OpenAI Responses API items (`message`, `reasoning`, `function_call`, `function_call_output`, `custom_tool_call`, `custom_tool_call_output`, `local_shell_call`, `local_shell_call_output`, `web_search_call`) | Timeline steps (`user_message`, `assistant_message`, `thinking`, `file_read`, `file_edit`, `file_write`, `shell`, `search`, `tool_call`) |
 | `event_msg`                            | Agent runtime events (`token_count`, `user_message`, `agent_message`, `agent_reasoning`, `turn_aborted`, `error`, `stream_error`, `warning`, `context_compacted`, lifecycle events)                           | Token usage/cost attachment, deduplicated conversation fallback, `system` diagnostics, or skipped bookkeeping                            |
 | `compacted`                            | Context window compaction summary (`message`, `replacement_history`)                                                                                                                                          | `system` step                                                                                                                            |
+| `world_state`, `token_usage_record`    | State snapshots and per-request usage metadata                                                                                                                                                                | Skip bookkeeping without flushing pending calls. Count usage through `event_msg.token_count` only.                                       |
 | _(any other `type` or malformed JSON)_ | Unknown / future / corrupt record                                                                                                                                                                             | `unknown` step with `raw` preserved (never throws)                                                                                       |
 
 ## 3. Record Type Reference
@@ -56,6 +57,8 @@ Appears as the first line of a rollout file:
   }
 }
 ```
+
+Codex can include `response_item.additional_tools` declarations and runtime snapshots between a tool call and its result. They leave pairing intact. Logs with only `token_usage_record` and no `token_count` events do not contribute usage totals.
 
 ### 3.2 `turn_context`
 
@@ -139,7 +142,7 @@ Codex CLI serializes tool outputs in three observed formats, all handled by `par
 - **`token_count`**: Carries `payload.info.total_token_usage` (cumulative session totals) and `payload.info.last_token_usage` (per-request totals).
 - **`user_message` / `agent_message` / `agent_reasoning`**: Deduplicated against equivalent `response_item` entries in the same turn so both dual-write and event-only rollouts produce clean, non-duplicated timelines.
 - **`turn_aborted` / `error` / `stream_error` / `warning` / `context_compacted`**: Mapped to `system` steps (`isError: true` for errors and aborts).
-- **Lifecycle bookkeeping (`task_started`, `task_complete`, `turn_started`, `turn_complete`, `exec_command_begin`, `exec_command_end`, `exec_command_output_delta`, `patch_apply_begin`, `patch_apply_end`, `mcp_tool_call_begin`, `mcp_tool_call_end`, `web_search_begin`, `web_search_end`, `item_started`, `item_completed`, `agent_reasoning_raw_content`, `agent_reasoning_section_break`, `background_event`, `plan_update`, `session_configured`, etc.):** Skipped cleanly.
+- **Lifecycle bookkeeping (`thread_settings_applied`, `task_started`, `task_complete`, `turn_started`, `turn_complete`, `exec_command_begin`, `exec_command_end`, `exec_command_output_delta`, `patch_apply_begin`, `patch_apply_end`, `mcp_tool_call_begin`, `mcp_tool_call_end`, `web_search_begin`, `web_search_end`, `item_started`, `item_completed`, `agent_reasoning_raw_content`, `agent_reasoning_section_break`, `background_event`, `plan_update`, `session_configured`, etc.):** Skipped cleanly.
 - **Unrecognized `event_msg.payload.type`:** Degrades to `kind: 'unknown'` with `raw` preserved.
 
 ## 4. Token Usage & Pricing Semantics (Quirks)

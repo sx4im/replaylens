@@ -6,8 +6,9 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { StepDetail } from '../api/types.js';
+import { useClipboard } from '../hooks/useClipboard.js';
 import { buildRouteUrl } from '../router.js';
 import { toAsyncState, type AsyncState } from '../state/async-state.js';
 import { formatCost, formatDuration, formatTimestamp, formatTokens } from '../utils/format.js';
@@ -36,21 +37,26 @@ export function StepDetailPanel({
   onOpenInDiff,
 }: StepDetailPanelProps) {
   const [tab, setTab] = useState<'overview' | 'raw'>('overview');
-  const [copiedLink, setCopiedLink] = useState(false);
 
   const resolved: AsyncState<StepDetail> =
     state ?? toAsyncState({ data: legacyStep, loading: legacyLoading, error: legacyError });
-  const activeStepId = resolved.status === 'ready' ? resolved.data.id : null;
-
-  useEffect(() => {
-    setCopiedLink(false);
-  }, [activeStepId]);
-
-  useEffect(() => {
-    if (!copiedLink) return undefined;
-    const t = setTimeout(() => setCopiedLink(false), 1500);
-    return () => clearTimeout(t);
-  }, [copiedLink]);
+  const stepUrl =
+    resolved.status !== 'ready'
+      ? ''
+      : sessionId
+        ? `${window.location.origin}${buildRouteUrl({ view: 'session', sessionId, tab: 'timeline', stepId: resolved.data.id })}`
+        : window.location.href;
+  const { status: copyStatus, copy } = useClipboard(stepUrl);
+  const closeButton = onClose ? (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close detail panel"
+      className="pressable h-6 w-6 inline-flex items-center justify-center rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+    >
+      <X size={14} aria-hidden="true" />
+    </button>
+  ) : null;
 
   if (resolved.status === 'loading') {
     return (
@@ -59,7 +65,10 @@ export function StepDetailPanel({
         aria-label="Step details loading"
         className="h-full p-4 space-y-3 bg-[var(--bg-panel)]"
       >
-        <div className="h-5 w-48 rounded bg-[var(--bg-elevated)]" />
+        <div className="flex items-center justify-between">
+          <div className="h-5 w-48 rounded bg-[var(--bg-elevated)]" />
+          {closeButton}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="h-14 rounded bg-[var(--bg-elevated)]" />
           <div className="h-14 rounded bg-[var(--bg-elevated)]" />
@@ -93,6 +102,7 @@ export function StepDetailPanel({
               Retry
             </button>
           ) : null}
+          {closeButton}
         </div>
       </aside>
     );
@@ -170,27 +180,28 @@ export function StepDetailPanel({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              const stepUrl = sessionId
-                ? `${window.location.origin}${buildRouteUrl({ view: 'session', sessionId, tab: 'timeline', stepId: step.id })}`
-                : window.location.href;
-              try {
-                if (navigator.clipboard?.writeText) {
-                  void navigator.clipboard.writeText(stepUrl);
-                }
-              } catch {
-                // ignore clipboard permission errors in non-secure contexts
-              }
-              setCopiedLink(true);
-            }}
-            aria-label={copiedLink ? 'Step link copied' : 'Copy step link'}
+            onClick={copy}
+            disabled={copyStatus === 'copying'}
+            data-state={copyStatus}
+            aria-label={
+              copyStatus === 'failed'
+                ? 'Copy step link failed'
+                : copyStatus === 'copied'
+                  ? 'Step link copied'
+                  : 'Copy step link'
+            }
             title={`Copy link to step #${step.index}`}
             className="pressable h-6 inline-flex items-center gap-1 px-2 rounded text-[11px] font-mono border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
           >
-            {copiedLink ? (
+            {copyStatus === 'copied' ? (
               <>
                 <Check size={12} className="text-[var(--sem-success)]" aria-hidden="true" />
                 <span>Copied</span>
+              </>
+            ) : copyStatus === 'failed' ? (
+              <>
+                <WarningCircle size={12} aria-hidden="true" />
+                <span>Failed</span>
               </>
             ) : (
               <>
@@ -210,16 +221,7 @@ export function StepDetailPanel({
               <span>Diff</span>
             </button>
           ) : null}
-          {onClose ? (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close detail panel"
-              className="pressable h-6 w-6 inline-flex items-center justify-center rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          ) : null}
+          {closeButton}
         </div>
       </div>
 

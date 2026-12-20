@@ -9,19 +9,26 @@ import { parseClaudeCodeRecords } from './parse.js';
 
 const fixturesDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
-async function parseFixture(name: string): Promise<Step[]> {
+async function parseFixture(name: string, maxPendingToolCalls?: number): Promise<Step[]> {
   const bytes = await readFile(path.join(fixturesDir, name));
   async function* chunks(): AsyncGenerator<Uint8Array> {
     yield bytes;
   }
   const steps: Step[] = [];
-  for await (const step of parseClaudeCodeRecords(readJsonlStream(chunks()))) {
+  for await (const step of parseClaudeCodeRecords(readJsonlStream(chunks()), {
+    maxPendingToolCalls,
+  })) {
     steps.push(step);
   }
   return steps;
 }
 
 describe('parseClaudeCodeRecords', () => {
+  it('still pairs a tool result when the pending limit is zero', async () => {
+    const steps = await parseFixture('small-session.jsonl', 0);
+    expect(steps.find((s) => s.kind === 'file_read')?.resultByteOffset).toBeDefined();
+  });
+
   it('parses small-session.jsonl into normalized steps with deduplicated message.id usage', async () => {
     const steps = await parseFixture('small-session.jsonl');
 

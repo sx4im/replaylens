@@ -38,8 +38,8 @@ export function SessionList({
   onSelectSession,
 }: SessionListProps) {
   const [query, setQuery] = useState('');
-  const [projectFilter, setProjectFilter] = useState<string>('all');
-  const [adapterFilter, setAdapterFilter] = useState<string>('all');
+  const [projectFilter, setProjectFilter] = useState<string | null>(null);
+  const [adapterFilter, setAdapterFilter] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SessionSortKey>('newest');
 
   const adapters = useMemo(() => {
@@ -58,11 +58,18 @@ export function SessionList({
     return Array.from(names).sort();
   }, [sessions]);
 
+  // A disk refresh can remove a filter option and the whole group of filter buttons.
+  if (!loading && !error) {
+    if (adapterFilter !== null && !adapters.some(([id]) => id === adapterFilter))
+      setAdapterFilter(null);
+    if (projectFilter !== null && !projects.includes(projectFilter)) setProjectFilter(null);
+  }
+
   const visibleSessions = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const filtered = sessions.filter((s) => {
-      if (adapterFilter !== 'all' && s.adapter !== adapterFilter) return false;
-      if (projectFilter !== 'all' && s.projectName !== projectFilter) return false;
+      if (adapterFilter !== null && s.adapter !== adapterFilter) return false;
+      if (projectFilter !== null && s.projectName !== projectFilter) return false;
       if (!needle) return true;
       const hay =
         `${s.projectName} ${s.projectPath} ${s.title ?? ''} ${s.id} ${s.gitBranch ?? ''} ${s.adapter} ${formatAdapterLabel(s.adapter)}`.toLowerCase();
@@ -87,7 +94,11 @@ export function SessionList({
 
   if (loading) {
     return (
-      <section aria-label="Loading sessions" className="max-w-7xl mx-auto w-full px-4 py-6">
+      <section
+        data-state="loading"
+        aria-label="Loading sessions"
+        className="max-w-7xl mx-auto w-full px-4 py-6"
+      >
         <div className="h-7 w-48 rounded bg-[var(--bg-elevated)] mb-4" />
         <div className="border border-[var(--border-subtle)] rounded-md overflow-hidden bg-[var(--bg-panel)] divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: 6 }).map((_, idx) => (
@@ -107,7 +118,11 @@ export function SessionList({
 
   if (error) {
     return (
-      <section aria-label="Sessions error" className="max-w-3xl mx-auto w-full px-4 py-12">
+      <section
+        data-state="error"
+        aria-label="Sessions error"
+        className="max-w-3xl mx-auto w-full px-4 py-12"
+      >
         <div className="border border-[var(--sem-error)]/40 bg-[var(--sem-error-bg)] rounded-md p-5 flex items-start justify-between gap-4">
           <div className="space-y-1">
             <h1 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -131,6 +146,7 @@ export function SessionList({
   return (
     <section
       aria-label="Sessions"
+      data-state={visibleSessions.length > 0 ? 'ready' : 'empty'}
       className="max-w-7xl mx-auto w-full px-4 py-5 flex flex-col gap-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -198,10 +214,10 @@ export function SessionList({
         >
           <button
             type="button"
-            aria-pressed={adapterFilter === 'all'}
-            onClick={() => setAdapterFilter('all')}
+            aria-pressed={adapterFilter === null}
+            onClick={() => setAdapterFilter(null)}
             className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
-              adapterFilter === 'all'
+              adapterFilter === null
                 ? 'bg-[var(--bg-elevated)] text-[var(--accent)] border-[var(--accent)]/40'
                 : 'bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
             }`}
@@ -236,9 +252,10 @@ export function SessionList({
         >
           <button
             type="button"
-            onClick={() => setProjectFilter('all')}
+            aria-pressed={projectFilter === null}
+            onClick={() => setProjectFilter(null)}
             className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
-              projectFilter === 'all'
+              projectFilter === null
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40'
                 : 'bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
             }`}
@@ -249,6 +266,7 @@ export function SessionList({
             <button
               key={proj}
               type="button"
+              aria-pressed={projectFilter === proj}
               onClick={() => setProjectFilter(proj)}
               className={`pressable px-2.5 py-1 rounded text-xs font-mono cursor-pointer border ${
                 projectFilter === proj
@@ -309,6 +327,7 @@ export function SessionList({
                     }}
                     tabIndex={0}
                     role="button"
+                    aria-label={`Open ${session.title ?? session.id} · ${session.projectName} · ${formatAdapterLabel(session.adapter)}`}
                     className="hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:bg-[var(--bg-selected)]"
                   >
                     <td className="py-2.5 px-3 max-w-md">

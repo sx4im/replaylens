@@ -73,6 +73,17 @@ describe('ReplayLens local server and REST API', () => {
     return srv;
   }
 
+  it('retries a failed pricing read after the file is corrected without restarting the server', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-pricing-'));
+    tempDirs.push(dir);
+    const pricingPath = path.join(dir, 'prices.json');
+    await writeFile(pricingPath, '{');
+    const store = new SessionStore({ dir: fixturesDir, pricingPath });
+    await expect(store.getSessionSummary('small-session')).rejects.toThrow('Invalid pricing JSON');
+    await writeFile(pricingPath, '{"currency":"USD","models":{}}');
+    expect(await store.getSessionSummary('small-session', { refresh: true })).not.toBeNull();
+  });
+
   it('binds strictly to 127.0.0.1 and rejects non-local Host or mismatched Origin headers (DNS-rebinding defense)', async () => {
     const srv = await startFixtureServer();
     expect(srv.host).toBe('127.0.0.1');
