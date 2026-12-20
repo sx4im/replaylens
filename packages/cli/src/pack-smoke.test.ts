@@ -71,7 +71,8 @@ describe('packed tarball npx smoke test', () => {
       !existsSync(cliIndex) ||
       !existsSync(cliTypes) ||
       !existsSync(cliWebIndex) ||
-      !existsSync(cliExamples)
+      !existsSync(cliExamples) ||
+      !existsSync(path.join(cliDir, 'RELEASE_NOTES.md'))
     ) {
       execFileSync('pnpm', ['--filter', 'replaylens', 'build'], { cwd: repoRoot, stdio: 'pipe' });
     }
@@ -110,7 +111,16 @@ describe('packed tarball npx smoke test', () => {
 
     // Verify packaged metadata, bundled demo session, and self-contained .d.ts declarations
     const installedPkgDir = path.join(consumerDir, 'node_modules/replaylens');
-    expect(existsSync(path.join(installedPkgDir, 'README.md'))).toBe(true);
+    const readme = await readFile(path.join(installedPkgDir, 'README.md'), 'utf8');
+    const notes = await readFile(path.join(installedPkgDir, 'RELEASE_NOTES.md'), 'utf8');
+    expect(notes).toContain(`## [${CORE_VERSION}]`);
+    expect(notes.match(/^## /gm)).toHaveLength(1);
+    expect(readme).toContain(notes.trim());
+    for (const file of ['CHANGELOG.md', 'skills/replaylens/SKILL.md']) {
+      expect(await readFile(path.join(installedPkgDir, file), 'utf8')).toBe(
+        await readFile(path.join(repoRoot, file), 'utf8'),
+      );
+    }
     expect(existsSync(path.join(installedPkgDir, 'LICENSE'))).toBe(true);
     expect(existsSync(path.join(installedPkgDir, 'examples/sample-session.jsonl'))).toBe(true);
     expect(existsSync(path.join(installedPkgDir, 'dist/index.js'))).toBe(true);

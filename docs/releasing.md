@@ -10,7 +10,8 @@ ReplayLens uses [Semantic Versioning](https://semver.org/). npm packages are pub
    - `packages/core/package.json` and `packages/core/src/version.ts` (`CORE_VERSION`)
    - `packages/cli/package.json`
    - `packages/web/package.json`
-3. Update `CHANGELOG.md` with the new version heading and release date.
+   - `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (metadata version)
+3. Add `## [x.y.z] - YYYY-MM-DD` to `CHANGELOG.md`. Use absolute links so the entry works on both registries. Run the checks in step 1 again and `claude plugin validate .`. Review the generated `packages/cli/RELEASE_NOTES.md` and npm README. GitHub uses the same entry when the tag builds.
 4. Commit and push the version bump:
    ```bash
    git commit -am "chore(release): v0.1.0"

@@ -39,4 +39,5 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          name: ReplayLens ${{ github.ref_name }}
+          body_path: packages/cli/RELEASE_NOTES.md

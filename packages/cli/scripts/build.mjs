@@ -123,6 +123,17 @@ if (existsSync(examplesSrc)) {
   copyFileSync(examplesSrc, path.join(examplesDestDir, 'sample-session.jsonl'));
 }
 
+// GitHub Releases and the npm README share the versioned changelog entry.
+const { version } = JSON.parse(readFileSync(path.join(cliRoot, 'package.json'), 'utf8'));
+const changelog = readFileSync(path.join(repoRoot, 'CHANGELOG.md'), 'utf8');
+const notes = changelog.split(/(?=^## )/m).find((entry) => entry.startsWith(`## [${version}] `));
+if (!notes) throw new Error(`Missing CHANGELOG.md entry for ${version}`);
+writeFileSync(path.join(cliRoot, 'CHANGELOG.md'), changelog);
+writeFileSync(path.join(cliRoot, 'RELEASE_NOTES.md'), notes.trimEnd() + '\n');
+const skill = 'skills/replaylens/SKILL.md';
+mkdirSync(path.dirname(path.join(cliRoot, skill)), { recursive: true });
+copyFileSync(path.join(repoRoot, skill), path.join(cliRoot, skill));
+
 // Copy LICENSE and rewritten README.md so npmjs.com renders images/docs cleanly
 const rootLicense = path.join(repoRoot, 'LICENSE');
 if (existsSync(rootLicense)) {
@@ -132,6 +143,7 @@ if (existsSync(rootLicense)) {
 const rootReadme = path.join(repoRoot, 'README.md');
 if (existsSync(rootReadme)) {
   const readmeText = readFileSync(rootReadme, 'utf8')
+    .replace('<!-- release-notes -->', () => notes.trimEnd())
     .replace(/\]\((docs\/assets\/[^)]+)\)/g, `](${REPO_RAW_BASE}$1)`)
     .replace(/src="(docs\/assets\/[^"]+)"/g, `src="${REPO_RAW_BASE}$1"`)
     .replace(

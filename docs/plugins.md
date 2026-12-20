@@ -7,7 +7,7 @@ ReplayLens ships as four interoperable surfaces from a single zero-dependency np
 3. **CI / Senior-Dev Waste Gate CLI** (`replaylens check`)
 4. **Programmatic Node.js / TypeScript Package** (`import { ... } from 'replaylens'`)
 
-All four surfaces are 100% local, strictly read-only on agent logs, and make zero outbound network calls.
+ReplayLens reads transcripts locally. Installing the package or skill downloads files. An agent that runs a check can see its output, so review the results before sharing them.
 
 ---
 
@@ -53,7 +53,25 @@ claude plugin validate .
 
 `skills/replaylens/SKILL.md` follows the open Agent Skills specification and works directly in **OpenAI Codex CLI**, **Claude Code**, and other compatible coding agents.
 
-### Install for Codex CLI
+### Install the skill
+
+Run in a terminal with Node.js 20+ and Git. This [Skills CLI](https://github.com/vercel-labs/skills) command installs the skill at user scope for all supported agents. It can create directories for agents you don't use.
+
+```bash
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent '*'
+```
+
+To target specific agents, keep just the names you want. Use `--project` in place of `-g` for one repository.
+
+```bash
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent codex claude-code cursor github-copilot gemini-cli opencode windsurf
+```
+
+Reopen the agent, then ask “Use ReplayLens to check my latest Claude Code session.” The skill can run in any compatible agent. The transcript readers support Claude Code and Codex. The namespaced `/replaylens:check` command comes with the Claude Code plugin.
+
+To check a session directly without installing a skill, run `npx --yes replaylens@latest check --latest`.
+
+### Manual install for Codex CLI
 
 Copy or symlink `skills/replaylens` into your user-level or project-level skills folder:
 

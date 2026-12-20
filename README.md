@@ -32,14 +32,25 @@ _Recorded from [examples/sample-session.jsonl](examples/sample-session.jsonl) ([
 
 ## Install
 
-Run directly without installing:
+**Check your latest Claude Code or Codex session** in any terminal with Node.js 20+.
+
+```bash
+npx --yes replaylens@latest check --latest
+```
+
+**Install the ReplayLens skill** for all agents supported by the [Skills CLI](https://github.com/vercel-labs/skills), including Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI, OpenCode and Windsurf.
+
+```bash
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent '*'
+```
+
+This writes user-level skill entries, including for agents you haven't installed. [Target specific agents](docs/plugins.md#install-the-skill) to limit that scope. Start a new session and ask “Use ReplayLens to check my latest Codex session.” Any compatible agent can run the skill. ReplayLens reads Claude Code and Codex JSONL logs.
+
+### Open the inspector
 
 ```bash
 # Auto-discover local Claude Code (~/.claude/projects) and OpenAI Codex CLI (~/.codex/sessions) logs
 npx replaylens
-
-# Audit your latest local session for token waste in the terminal
-npx replaylens check --latest
 
 # Try immediately on the bundled sample session
 npx replaylens --demo
@@ -61,6 +72,10 @@ npm install replaylens
 ```
 
 Requires Node.js >= 20. Zero external runtime dependencies.
+
+[Full changelog](CHANGELOG.md)
+
+<!-- release-notes -->
 
 ## Commands
 
@@ -155,15 +170,9 @@ Or add the marketplace first and install:
 
 Run `/replaylens:check` inside Claude Code for a read-only waste audit of your latest local session (or pass `--adapter codex`, `--fail-on warning`, or a `.jsonl` path).
 
-### OpenAI Codex CLI and agent skill
+### Cross-agent skill
 
-Install the agent skill with:
-
-```bash
-npx skills add sx4im/replaylens
-```
-
-This works with OpenAI Codex CLI, Claude Code, and other agents supporting the Agent Skills format.
+Use the [one-command install](#install) or [select individual agents](docs/plugins.md#install-the-skill). The npm package also includes `skills/replaylens/SKILL.md` for manual installation.
 
 ## Programmatic API
 

@@ -4,6 +4,29 @@ All notable changes to ReplayLens are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-20
+
+### Added
+
+- Install the ReplayLens skill for Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI, OpenCode, Windsurf and other supported agents with one command. This creates user-level entries even for agents you haven't installed. See [installation options](https://github.com/sx4im/replaylens/blob/v0.2.1/docs/plugins.md#install-the-skill) to choose specific agents.
+
+  ```bash
+  npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent '*'
+  ```
+
+- Run `npx --yes replaylens@0.2.1 check --latest` to audit the latest local Claude Code or Codex transcript. The npm package now includes the skill, release notes and full changelog.
+- Added a [state machine map](https://github.com/sx4im/replaylens/blob/v0.2.1/docs/state-machines.md) with transition owners, reset rules and regression checks.
+
+### Fixed
+
+- Kept session and step selection consistent across refreshes, filters, deep links and mobile drawer navigation. Delayed responses can no longer replace a newer selection.
+- Kept the selected diff on refresh and stopped repeated selections from leaving the scrubber loading. Keyboard shortcuts respect open dialogs and handled events.
+- Showed copy failures and prevented an older clipboard request from overwriting the latest result.
+- Kept Codex tools paired with their results across metadata records, counted overlapping usage once and preserved repeated prompts in new turns.
+- Prevented invalid pending tool limits from stalling either parser. Failed pricing loads can be retried.
+
+[Full changelog](https://github.com/sx4im/replaylens/blob/v0.2.1/CHANGELOG.md)
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
