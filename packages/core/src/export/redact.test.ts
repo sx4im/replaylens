@@ -56,6 +56,62 @@ describe('export redaction and privacy warning', () => {
     );
   });
 
+  it('keeps file URI prefixes and shell operators around spaced profile names', () => {
+    expect(redactPathsInString('file:///Users/Example Person/notes.txt')).toBe(
+      'file://<HOME>/notes.txt',
+    );
+    expect(redactPathsInString('cd /home/Example Person && ls /root/.config')).toBe(
+      'cd <HOME> && ls <HOME>/.config',
+    );
+    expect(redactPathsInString('dir C:\\Users\\Example Person | sort')).toBe('dir <HOME> | sort');
+  });
+
+  it('masks mixed separators, escaped JSON paths and URL-encoded project names', () => {
+    const folder = '/workspaces/Project Name';
+    const encoded = encodeURIComponent(folder + '/data.txt');
+    const input = {
+      file: 'file:///workspaces/Project%20Name/data.txt',
+      raw: '{"path":"\\/workspaces\\/Project Name\\/data.txt"}',
+      [encoded]: encoded,
+    };
+    expect(redactValue(input, folder)).toEqual({
+      file: 'file://<PROJECT>/data.txt',
+      raw: '{"path":"<PROJECT>\\/data.txt"}',
+      '<PROJECT>%2Fdata.txt': '<PROJECT>%2Fdata.txt',
+    });
+    expect(redactPathsInString('C:\\workspace/private\\index.ts', 'c:/Workspace/Private')).toBe(
+      '<PROJECT>\\index.ts',
+    );
+    expect(redactPathsInString('file:///C:/work/Team%20One/app.ts', 'C:\\work\\Team One')).toBe(
+      'file:///<PROJECT>/app.ts',
+    );
+  });
+
+  it('matches literal project names without masking siblings or unrelated keys', () => {
+    const projects = {
+      '/work/repo.1/a.ts': 1,
+      '/work/repo.10/a.ts': 2,
+      '/work/repo.1-other/a.ts': 3,
+      '/work/repoX1/a.ts': 4,
+      'repo.1': 5,
+    };
+    expect(redactValue(projects, '/work/repo.1')).toEqual({
+      '<PROJECT>/a.ts': 1,
+      '/work/repo.10/a.ts': 2,
+      '/work/repo.1-other/a.ts': 3,
+      '/work/repoX1/a.ts': 4,
+      'repo.1': 5,
+    });
+  });
+
+  it('still masks literal project paths from malformed or oversized log headers', () => {
+    for (const project of ['/workspace/\uD800', '/a'.repeat(4096)]) {
+      expect(redactPathsInString(project + '/file.ts /home/demo/data', project)).toBe(
+        '<PROJECT>/file.ts <HOME>/data',
+      );
+    }
+  });
+
   it('provides an explicit warning about source code, prompts, and --redact-paths', () => {
     expect(EXPORT_PRIVACY_WARNING).toContain('source code');
     expect(EXPORT_PRIVACY_WARNING).toContain('prompts');

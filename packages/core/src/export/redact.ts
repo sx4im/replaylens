@@ -14,26 +14,45 @@ const PROVIDER_TOKEN_RE =
 const BEARER_RE = /\b(Bearer[ \t]+)[A-Za-z0-9._~+/-]+=*/gi;
 
 // Include spaced profile names, apostrophes and single ampersands without
-// consuming a shell command that follows "&&".
-// A Windows path inside a JSON tool argument can contain doubled backslashes.
+// consuming a following shell operator. A drive starts at a word boundary
+// so the end of "file:" is never interpreted as a Windows drive.
 const HOME_RE =
-  /(?:[a-z]:[\\/]+Users[\\/]+|\/(?:home|Users)\/)[^\s\\/"'`<>|;&]+(?:(?:(?:['&]| +(?:& +)?)[^\s\\/"'`<>|;&]+)+(?=[\\/"'`]|$))?|\/root(?=\/|$|[\s"'`])/gi;
+  /(?:\b[a-z]:[\\/]+Users[\\/]+|\/(?:home|Users)\/)[^\s\\/"'`<>|;&]+(?:(?:(?:['&]| +(?:& +)?)[^\s\\/"'`<>|;&]+)+(?=[\\/"'`]|[ \t]*(?:&&|[|;\r\n])|$))?|\/root(?=\/|$|[\s"'`])/gi;
 
 function escapeRegex(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function buildPathRedactor(projectPath?: string): (text: string) => string {
-  const trimmed = projectPath?.trim().replace(/[\\/]+$/, '');
+  const path = projectPath?.trim();
+  // A log header can be arbitrarily large. Bound expansion into a regular
+  // expression so an oversized pattern cannot abort the entire export.
+  if (path && path.length > 2048) {
+    return (text) => text.replaceAll(path, '<PROJECT>').replace(HOME_RE, '<HOME>');
+  }
+  const trimmed = path?.replace(/[\\/]+$/, '');
   // The discovery fallback 'unknown' is also a step kind and part of 'unknownSteps'.
   if (!trimmed || !/[\\/]/.test(trimmed)) {
     return (text) => text.replace(HOME_RE, '<HOME>');
   }
   const posix = trimmed.replace(/\\/g, '/');
-  const win = trimmed.replace(/\//g, '\\');
-  const variants = new Set([win.replace(/\\/g, '\\\\'), trimmed, posix, win]);
+  // Treat each component literally, allowing mixed separators or JSON-escaped
+  // separators. Use separate variants so repeated separators stay unambiguous.
+  const components = posix.split('/').map(escapeRegex);
+  const variants = [components.join('[\\\\/]'), components.join('\\\\[\\\\/]')];
+  try {
+    // File URLs keep slashes and drive colons. URL parameters often encode both.
+    variants.push(
+      escapeRegex(encodeURIComponent(posix))
+        .replace(/^([a-z])%3A/i, '$1(?::|%3[Aa])')
+        .replaceAll('%2F', '(?:/|%2[Ff]|%5[Cc])'),
+    );
+  } catch {
+    // A malformed log may contain a lone surrogate. Still mask its literal path.
+  }
   const windows = /^(?:[a-z]:\/|\/\/)/i.test(posix);
-  const project = new RegExp([...variants].map(escapeRegex).join('|'), windows ? 'gi' : 'g');
+  const boundary = '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])';
+  const project = new RegExp('(?:' + variants.join('|') + ')' + boundary, windows ? 'giu' : 'gu');
   return (text) => text.replace(project, '<PROJECT>').replace(HOME_RE, '<HOME>');
 }
 

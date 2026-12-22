@@ -120,6 +120,15 @@ describe('self-contained HTML export (T-060)', () => {
     expect(known.bundle.steps[1]?.output).toBe('File not found: <PROJECT>/missing.ts');
   });
 
+  it('masks the project basename in the session header without changing the live session', () => {
+    const { session, steps } = makeSampleSession();
+    session.projectName = 'internal-project-marker';
+    const masked = exportSessionToHtml(session, steps, undefined, { redactPaths: true });
+    expect(masked.bundle.session.projectName).toBe('<PROJECT>');
+    expect(masked.html).not.toContain(session.projectName);
+    expect(exportSessionToHtml(session, steps).html).toContain('internal-project-marker');
+  });
+
   it('masks secrets across the replay before trimming without changing the input or requiring path redaction', () => {
     const { session, steps } = makeSampleSession();
     const step = steps[1];

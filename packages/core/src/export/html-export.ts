@@ -142,6 +142,8 @@ export function exportSessionToHtml(
   if (redactPaths || redactSecrets) {
     bundle = redactValue(bundle, session.projectPath, { redactPaths, redactSecrets });
   }
+  // The basename is also stored separately from the project path.
+  if (redactPaths) bundle.session.projectName = '<PROJECT>';
 
   const title = bundle.session.title ?? bundle.session.id;
   const overheadBytes = getViewerTemplateOverheadBytes(title);
