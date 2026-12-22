@@ -79,6 +79,10 @@ interface CachedSummaryEntry {
   item: SessionListItem;
 }
 
+function loadKey(ref: SessionRef): string {
+  return JSON.stringify([ref.id, ref.adapter, ref.sourcePath, ref.mtimeMs, ref.fileSizeBytes]);
+}
+
 interface CachedSession {
   ref: SessionRef;
   mtimeMs: number;
@@ -87,7 +91,6 @@ interface CachedSession {
   steps: Step[]; // steps with raw stripped to keep RAM low
   stepById: Map<string, Step>;
   summaries: StepSummaryItem[];
-  searchTexts: string[];
   files: string[];
   kindCounts: Record<string, number>;
   fileTimeline: FileTimeline | null;
@@ -156,17 +159,37 @@ function buildSessionListItem(
   };
 }
 
-function buildSearchText(summary: StepSummaryItem, step: Step): string {
-  return [
-    summary.summary,
-    summary.filePath ?? '',
-    summary.command ?? '',
-    summary.toolName ?? '',
-    step.text ?? '',
-    step.output ?? '',
-  ]
-    .join('\n')
-    .toLowerCase();
+function createStepSearch(query: string): (step: Step) => boolean {
+  // Search the original fields directly so large outputs don't need a second,
+  // lowercase copy. Long or multiline queries retain the joined-field semantics.
+  const pattern =
+    query.length <= 1024 && !query.includes('\n')
+      ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
+      : undefined;
+  const needle = query.toLowerCase();
+  return (step) => {
+    const fields = [
+      step.summary,
+      step.filePath,
+      step.command,
+      step.toolName,
+      step.text,
+      step.output,
+    ];
+    return pattern
+      ? fields.some((value) => value !== undefined && pattern.test(value))
+      : fields.join('\n').toLowerCase().includes(needle);
+  };
+}
+
+async function readRawRecord(filePath: string, byteOffset: number): Promise<unknown> {
+  const line = await readLineAtByteOffset(filePath, byteOffset);
+  if (line === null) return undefined;
+  try {
+    return JSON.parse(line);
+  } catch {
+    return line;
+  }
 }
 
 /**
@@ -183,6 +206,7 @@ export class SessionStore {
   private readonly maxCachedDetails: number;
   private pricingTablePromise: Promise<PricingTable> | null = null;
   private refCache: RefCacheEntry | null = null;
+  private inflightRefs: Promise<SessionRef[]> | null = null;
   private readonly summaryCache = new Map<string, CachedSummaryEntry>();
   private readonly detailCache = new Map<string, CachedSession>();
   private readonly inflightSummary = new Map<string, Promise<SessionListItem>>();
@@ -200,6 +224,7 @@ export class SessionStore {
   /** Clears cached directory discovery so the next call rescans disk immediately. */
   public invalidate(): void {
     this.refCache = null;
+    this.inflightRefs = null;
   }
 
   private getPricingTable(): Promise<PricingTable> {
@@ -215,20 +240,29 @@ export class SessionStore {
   }
 
   private async discoverRefs(refresh = false): Promise<SessionRef[]> {
-    const now = Date.now();
-    if (!refresh && this.refCache && now - this.refCache.fetchedAt < REF_CACHE_TTL_MS) {
-      return this.refCache.refs;
+    if (!refresh) {
+      if (this.inflightRefs) return this.inflightRefs;
+      if (this.refCache && Date.now() - this.refCache.fetchedAt < REF_CACHE_TTL_MS) {
+        return this.refCache.refs;
+      }
     }
 
-    const refs = await discoverSessionRefs({
+    const scan = discoverSessionRefs({
       dir: this.dir,
       filePath: this.filePath,
       adapter: this.adapter,
       includeSidechains: this.includeSidechains,
     });
-
-    this.refCache = { fetchedAt: now, refs };
-    return refs;
+    this.inflightRefs = scan;
+    this.refCache = null;
+    try {
+      const refs = await scan;
+      // A manual refresh or invalidate can supersede a slower scan.
+      if (this.inflightRefs === scan) this.refCache = { fetchedAt: Date.now(), refs };
+      return refs;
+    } finally {
+      if (this.inflightRefs === scan) this.inflightRefs = null;
+    }
   }
 
   private getFreshDetail(ref: SessionRef): CachedSession | undefined {
@@ -237,6 +271,7 @@ export class SessionStore {
       existing &&
       existing.mtimeMs === ref.mtimeMs &&
       existing.fileSizeBytes === ref.fileSizeBytes &&
+      existing.ref.adapter === ref.adapter &&
       existing.ref.sourcePath === ref.sourcePath
     ) {
       // Refresh LRU insertion order
@@ -275,12 +310,13 @@ export class SessionStore {
       cachedSummary &&
       cachedSummary.mtimeMs === ref.mtimeMs &&
       cachedSummary.fileSizeBytes === ref.fileSizeBytes &&
+      cachedSummary.item.adapter === ref.adapter &&
       cachedSummary.sourcePath === ref.sourcePath
     ) {
       return cachedSummary.item;
     }
 
-    const inflightKey = `${ref.id}:${ref.mtimeMs}:${ref.fileSizeBytes}`;
+    const inflightKey = loadKey(ref);
     const existingInflight = this.inflightSummary.get(inflightKey);
     if (existingInflight) {
       return existingInflight;
@@ -325,7 +361,7 @@ export class SessionStore {
       return existing;
     }
 
-    const inflightKey = `${ref.id}:${ref.mtimeMs}:${ref.fileSizeBytes}`;
+    const inflightKey = loadKey(ref);
     const existingInflight = this.inflightDetail.get(inflightKey);
     if (existingInflight) {
       return existingInflight;
@@ -337,7 +373,6 @@ export class SessionStore {
       const steps: Step[] = [];
       const stepById = new Map<string, Step>();
       const summaries: StepSummaryItem[] = [];
-      const searchTexts: string[] = [];
       const fileSet = new Set<string>();
       const kindCounts: Record<string, number> = {};
 
@@ -346,7 +381,10 @@ export class SessionStore {
         onMetadata: (partial) => Object.assign(metadata, partial),
       })) {
         // Strip heavy raw payload from in-memory cache; hydrated on demand via byteOffset.
-        const compactStep: Step = { ...step, raw: undefined };
+        const compactStep: Step = {
+          ...step,
+          raw: step.kind === 'unknown' && step.byteOffset === undefined ? step.raw : undefined,
+        };
         steps.push(compactStep);
         stepById.set(compactStep.id, compactStep);
         kindCounts[compactStep.kind] = (kindCounts[compactStep.kind] ?? 0) + 1;
@@ -374,7 +412,6 @@ export class SessionStore {
           outputBytes: compactStep.outputBytes,
         };
         summaries.push(summaryItem);
-        searchTexts.push(buildSearchText(summaryItem, compactStep));
       }
 
       const session = summarizeSession(ref, steps, metadata);
@@ -405,7 +442,6 @@ export class SessionStore {
         steps,
         stepById,
         summaries,
-        searchTexts,
         files: Array.from(fileSet).sort(),
         kindCounts,
         fileTimeline: null,
@@ -511,9 +547,23 @@ export class SessionStore {
 
     const kindSet = query.kinds && query.kinds.length > 0 ? new Set(query.kinds) : null;
     const fileFilter = query.file?.trim();
-    const searchNeedle = query.q?.trim().toLowerCase();
+    const search = query.q?.trim();
+    const matches = search ? createStepSearch(search) : undefined;
 
-    const filtered: StepSummaryItem[] = [];
+    const offset = Math.max(0, query.offset ?? 0);
+    const limit = Math.min(50_000, Math.max(1, query.limit ?? 200));
+    const total = cached.summaries.length;
+    if (!kindSet && !query.errorsOnly && !query.findingsOnly && !fileFilter && !matches) {
+      return {
+        total,
+        filteredTotal: total,
+        offset,
+        limit,
+        steps: cached.summaries.slice(offset, offset + limit),
+      };
+    }
+    const steps: StepSummaryItem[] = [];
+    let filteredTotal = 0;
     for (let i = 0; i < cached.summaries.length; i += 1) {
       const item = cached.summaries[i];
       if (!item) continue;
@@ -522,23 +572,15 @@ export class SessionStore {
       if (query.errorsOnly && !item.isError) continue;
       if (query.findingsOnly && !item.findingSeverity) continue;
       if (fileFilter && item.filePath !== fileFilter) continue;
-      if (searchNeedle && searchNeedle.length > 0) {
-        const haystack = cached.searchTexts[i] ?? '';
-        if (!haystack.includes(searchNeedle)) continue;
+      if (matches) {
+        const step = cached.steps[i];
+        if (!step || !matches(step)) continue;
       }
-      filtered.push(item);
+      if (filteredTotal >= offset && steps.length < limit) steps.push(item);
+      filteredTotal += 1;
     }
 
-    const offset = Math.max(0, query.offset ?? 0);
-    const limit = Math.min(50_000, Math.max(1, query.limit ?? 200));
-
-    return {
-      total: cached.summaries.length,
-      filteredTotal: filtered.length,
-      offset,
-      limit,
-      steps: filtered.slice(offset, offset + limit),
-    };
+    return { total, filteredTotal, offset, limit, steps };
   }
 
   /** Hydrates full detail for a single step, loading `raw` from disk by byte offset. */
@@ -555,33 +597,18 @@ export class SessionStore {
       return null;
     }
 
-    let raw: unknown = null;
-    if (step.byteOffset !== undefined) {
-      const line = await readLineAtByteOffset(cached.ref.sourcePath, step.byteOffset);
-      if (line !== null) {
-        try {
-          raw = JSON.parse(line);
-        } catch {
-          raw = line;
-        }
-      }
-    }
-
-    let resultRaw: unknown;
-    if (step.resultByteOffset !== undefined) {
-      const resLine = await readLineAtByteOffset(cached.ref.sourcePath, step.resultByteOffset);
-      if (resLine !== null) {
-        try {
-          resultRaw = JSON.parse(resLine);
-        } catch {
-          resultRaw = resLine;
-        }
-      }
-    }
+    const raw =
+      step.byteOffset === undefined
+        ? step.raw
+        : await readRawRecord(cached.ref.sourcePath, step.byteOffset);
+    const resultRaw =
+      step.resultByteOffset === undefined
+        ? undefined
+        : await readRawRecord(cached.ref.sourcePath, step.resultByteOffset);
 
     return {
       ...step,
-      raw,
+      raw: raw ?? null,
       ...(resultRaw !== undefined ? { resultRaw } : {}),
     };
   }
@@ -628,17 +655,33 @@ export class SessionStore {
   /** Exports a session as a self-contained offline HTML replay bundle. */
   public async exportSessionHtml(
     sessionId: string,
-    opts: { redactPaths?: boolean; maxOutputBytes?: number; maxExportMb?: number } = {},
+    opts: {
+      redactPaths?: boolean;
+      redactSecrets?: boolean;
+      maxOutputBytes?: number;
+      maxExportMb?: number;
+    } = {},
   ): Promise<{ html: string; filename: string; byteLength: number } | null> {
     const cached = await this.resolveSession(sessionId);
     if (!cached) return null;
-    const result = exportSessionToHtml(cached.session, cached.steps, cached.findingsReport, {
+    // Unrecognized events have no normalized equivalent. Include their original
+    // records in the replay without retaining heavy payloads in the detail cache.
+    const steps = cached.kindCounts['unknown']
+      ? await mapConcurrent(cached.steps, MAX_LIST_CONCURRENCY, async (step) =>
+          step.kind === 'unknown' && step.byteOffset !== undefined
+            ? { ...step, raw: await readRawRecord(cached.ref.sourcePath, step.byteOffset) }
+            : step,
+        )
+      : cached.steps;
+    const result = exportSessionToHtml(cached.session, steps, cached.findingsReport, {
       redactPaths: opts.redactPaths !== false,
+      redactSecrets: opts.redactSecrets,
       maxOutputBytes: opts.maxOutputBytes,
       maxExportMb: opts.maxExportMb,
       version: CORE_VERSION,
     });
-    const safeId = sessionId.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'session';
+    const safeId =
+      result.bundle.session.id.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'session';
     return {
       html: result.html,
       filename: `${safeId}-replay.html`,

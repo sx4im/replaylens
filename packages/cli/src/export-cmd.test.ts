@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { link, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { exportSessionHtml } from './api.js';
 import { runCli } from './cli.js';
 
 const fixturesDir = path.resolve(
@@ -11,6 +12,123 @@ const fixturesDir = path.resolve(
 );
 
 describe('CLI export command (T-060, T-061)', () => {
+  it('warns when preserving a malformed record exceeds the requested HTML size', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-budget-'));
+    const source = path.join(dir, 'malformed.jsonl');
+    const out = path.join(dir, 'replay.html');
+    try {
+      const record = 'incomplete-' + 'x'.repeat(1024 * 1024);
+      await writeFile(source, record);
+      const stderr: string[] = [];
+      const code = await runCli(['export', source, '--out', out, '--max-export-mb', '1'], {
+        stdout: () => {},
+        stderr: (s) => stderr.push(s),
+      });
+      expect(code).toBe(0);
+      expect(await readFile(out, 'utf8')).toContain(record);
+      expect(stderr.join('')).toContain('exceeds the requested size budget');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('applies secret masking independently of path redaction in CLI and API replays', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-masking-'));
+    const source = path.join(dir, 'demo.jsonl');
+    const out = path.join(dir, 'replay.html');
+    const token = 'ghp_' + 'a'.repeat(36);
+    const record = {
+      type: 'user',
+      cwd: '/demo/project',
+      message: { role: 'user', content: token },
+    };
+    try {
+      await writeFile(source, JSON.stringify(record));
+      expect((await exportSessionHtml(source)).html).toContain(token);
+      const masked = await exportSessionHtml(source, { redactSecrets: true });
+      expect(masked.html).not.toContain(token);
+      expect(masked.html).not.toContain(record.cwd);
+      expect(masked.bundle.exportMeta.redactedSecrets).toBe(true);
+
+      let output = '';
+      const io = {
+        stdout: (s: string) => {
+          output += s;
+        },
+        stderr: () => {},
+      };
+      const args = ['export', source, '--out', out];
+      expect(await runCli(args, io)).toBe(0);
+      expect(await readFile(out, 'utf8')).toContain(token);
+      expect(await runCli([...args, '--redact-secrets'], io)).toBe(0);
+      const replay = await readFile(out, 'utf8');
+      expect(replay).toContain(record.cwd);
+      expect(replay).not.toContain(token);
+      expect(replay).toContain('REDACTED_SECRET');
+      expect(output).toContain('Secret redaction');
+      expect(await readFile(source, 'utf8')).toBe(JSON.stringify(record));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('protects transcripts and aliases from CLI and API writes, and reports output errors cleanly', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-export-protection-'));
+    const source = path.join(dir, 'source.jsonl');
+    const other = path.join(dir, 'other.JSONL');
+    const alias = path.join(dir, 'linked.html');
+    const log = '{"type":"user","message":{"role":"user","content":"Demo"}}\n';
+    try {
+      await writeFile(source, log);
+      await writeFile(other, 'other');
+      await link(source, alias);
+      const blocked = [source, other, alias, dir];
+      if (process.platform !== 'win32') {
+        const shortcut = path.join(dir, 'shortcut.html');
+        await symlink(source, shortcut);
+        blocked.push(shortcut);
+      }
+      const files = await readdir(dir);
+      for (const outPath of blocked) {
+        let stderr = '';
+        const code = await runCli(['export', source, '--out', outPath], {
+          stdout: () => {},
+          stderr: (s) => {
+            stderr += s;
+          },
+        });
+        expect(code).toBe(1);
+        expect(stderr).toContain('WARNING:');
+        expect(stderr).toContain('Error:');
+        await expect(exportSessionHtml(source, { outPath })).rejects.toThrow();
+      }
+      expect(await readFile(source, 'utf8')).toBe(log);
+      expect(await readFile(other, 'utf8')).toBe('other');
+      expect(await readFile(alias, 'utf8')).toBe(log);
+      expect(await readdir(dir)).toEqual(files);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('replaces regular HTML output privately without leaving temporary files', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-export-private-'));
+    const outPath = path.join(dir, 'replay.html');
+    try {
+      await writeFile(outPath, 'old replay', { mode: 0o644 });
+      const result = await exportSessionHtml(path.join(fixturesDir, 'small-session.jsonl'), {
+        outPath,
+      });
+      expect(await readFile(outPath, 'utf8')).toBe(result.html);
+      expect(await readdir(dir)).toEqual(['replay.html']);
+      if (process.platform !== 'win32') {
+        expect((await stat(outPath)).mode & 0o077).toBe(0);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('exports a discovered session by ID, prints privacy warning to stderr, and redacts paths when requested', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-export-'));
     const outPath = path.join(tmpDir, 'replay.html');

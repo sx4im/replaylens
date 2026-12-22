@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   compareSeverity,
@@ -90,11 +90,13 @@ export interface SessionAnalysisResult {
 export interface ExportSessionHtmlOptions extends SessionLoadOptions {
   /** Replace local home and project paths with placeholders. Defaults to `true`. */
   redactPaths?: boolean;
+  /** Mask recognized credentials in the HTML and embedded bundle. Defaults to `false`. */
+  redactSecrets?: boolean;
   /** Per-step text/output truncation cap in bytes. */
   maxOutputBytes?: number;
   /** Total HTML export size budget in MiB. */
   maxExportMb?: number;
-  /** Optional file path to write the generated HTML replay to disk. */
+  /** Optional replay destination. JSONL files, links to the source and symlinks are rejected. */
   outPath?: string;
 }
 
@@ -231,6 +233,8 @@ export async function analyzeSession(
 /**
  * Exports a session as a self-contained offline HTML5 replay document.
  * Optionally writes the HTML file to `options.outPath`.
+ * Review the resulting replay before sharing. The separate session and findings
+ * returned for local analysis retain the original data.
  */
 export async function exportSessionHtml(
   target: string | SessionRef,
@@ -246,18 +250,18 @@ export async function exportSessionHtml(
 
   const result = exportSessionToHtml(inspected.session, inspected.steps, inspected.findingsReport, {
     redactPaths: options.redactPaths !== false,
+    redactSecrets: options.redactSecrets,
     maxOutputBytes: options.maxOutputBytes,
     maxExportMb: options.maxExportMb,
     version: CORE_VERSION,
   });
 
   if (options.outPath) {
-    const outAbs = path.resolve(options.outPath);
-    await mkdir(path.dirname(outAbs), { recursive: true });
-    await writeFile(outAbs, result.html, 'utf8');
+    await writeReplayFile(inspected.ref.sourcePath, options.outPath, result.html);
   }
 
-  const safeId = inspected.session.id.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'session';
+  const safeId =
+    result.bundle.session.id.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 80) || 'session';
   return {
     html: result.html,
     byteLength: result.byteLength,
@@ -266,4 +270,39 @@ export async function exportSessionHtml(
     findingsReport: inspected.findingsReport,
     bundle: result.bundle,
   };
+}
+
+async function writeReplayFile(sourcePath: string, outPath: string, html: string): Promise<void> {
+  const output = path.resolve(outPath);
+  if (output === path.resolve(sourcePath) || /\.jsonl[. ]*$/i.test(output)) {
+    throw new Error('Refusing to overwrite a session log. Choose a separate HTML output file.');
+  }
+
+  const existing = await lstat(output, { bigint: true }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return undefined;
+    throw err;
+  });
+  if (existing) {
+    if (!existing.isFile()) {
+      throw new Error(
+        'Choose a regular file for replay output. Directories and symbolic links are unsupported.',
+      );
+    }
+    const source = await stat(sourcePath, { bigint: true });
+    if (existing.dev === source.dev && existing.ino === source.ino) {
+      throw new Error('Replay output refers to the source session. Choose a separate HTML file.');
+    }
+  }
+
+  // Write privately on the same filesystem so a failed export leaves the old file intact.
+  const parent = path.dirname(output);
+  await mkdir(parent, { recursive: true });
+  const temporaryDir = await mkdtemp(path.join(parent, '.replaylens-'));
+  try {
+    const temporary = path.join(temporaryDir, 'replay.html');
+    await writeFile(temporary, html, { flag: 'wx', mode: 0o600 });
+    await rename(temporary, output);
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true });
+  }
 }

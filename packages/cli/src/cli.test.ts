@@ -1,7 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CORE_VERSION } from '@replaylens/core';
+import { CORE_VERSION, getDefaultPricingTable, parsePricingTable } from '@replaylens/core';
 import { describe, expect, it } from 'vitest';
 import { CliParseError, DEFAULT_PORT, formatHelpText, parseCliArgs, runCli } from './cli.js';
 import { getBrowserOpenCommand } from './open-browser.js';
@@ -79,6 +79,23 @@ describe('parseCliArgs', () => {
     });
   });
 
+  it('rejects ambiguous demo targets and extra or empty session arguments', () => {
+    for (const args of [
+      ['--demo', 'other.jsonl'],
+      ['--demo', '--dir', 'other'],
+      ['check', '--demo', 'other'],
+      ['check', '--demo', '--latest'],
+      ['check', '--demo', '--adapter', 'codex'],
+      ['export', 'other', '--demo', '--out', 'review.html'],
+      ['one.jsonl', 'two.jsonl'],
+      ['check', 'one', 'two'],
+      ['check', ''],
+      ['export', 'one', 'two', '--out', 'review.html'],
+    ]) {
+      expect(() => parseCliArgs(args), args.join(' ')).toThrow(CliParseError);
+    }
+  });
+
   it('parses export subcommand flags', () => {
     expect(
       parseCliArgs([
@@ -89,6 +106,7 @@ describe('parseCliArgs', () => {
         '--dir',
         '/tmp/logs',
         '--redact-paths',
+        '--redact-secrets',
         '--max-output-bytes',
         '8192',
         '--max-export-mb',
@@ -100,9 +118,22 @@ describe('parseCliArgs', () => {
       outPath: 'replay.html',
       dir: '/tmp/logs',
       redactPaths: true,
+      redactSecrets: true,
       maxOutputBytes: 8192,
       maxExportMb: 3,
     });
+  });
+
+  it('keeps secret masking optional and independent of path redaction for exports', () => {
+    const args = ['export', 'sample', '--out', 'replay.html'];
+    expect(parseCliArgs(args)).not.toHaveProperty('redactSecrets');
+    expect(parseCliArgs([...args, '--redact-secrets'])).toMatchObject({
+      redactPaths: false,
+      redactSecrets: true,
+    });
+    expect(() => parseCliArgs(['--redact-secrets'])).toThrow(CliParseError);
+    expect(() => parseCliArgs(['check', '--redact-secrets'])).toThrow(CliParseError);
+    expect(formatHelpText()).toContain('--redact-secrets');
   });
 
   it('parses --help and --version', () => {
@@ -167,6 +198,27 @@ describe('parseCliArgs', () => {
     expect(() => parseCliArgs(['--adapter', 'BAD ADAPTER!'])).toThrow(CliParseError);
   });
 
+  it('prints a reusable pricing table without a session or a running server', async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runCli(['pricing', '--print'], {
+      stdout: (text) => out.push(text),
+      stderr: (text) => err.push(text),
+    });
+    expect(code).toBe(0);
+    expect(err).toEqual([]);
+    expect(parsePricingTable(out.join(''))).toEqual(getDefaultPricingTable());
+    expect(formatHelpText()).toContain('replaylens pricing --print');
+    for (const args of [
+      ['pricing'],
+      ['--print'],
+      ['check', '--print'],
+      ['pricing', '--print', '--demo'],
+    ]) {
+      expect(() => parseCliArgs(args)).toThrow(CliParseError);
+    }
+  });
+
   it('prints help and version via runCli with exit code 0', async () => {
     const out: string[] = [];
     const err: string[] = [];
@@ -229,7 +281,7 @@ describe('parseCliArgs', () => {
       },
     });
     expect(demoCode).toBe(0);
-    expect(demoSessions.some((s) => s.id === 'sample-session')).toBe(true);
+    expect(demoSessions.map((s) => s.id)).toEqual(['sample-session']);
 
     // Direct .jsonl positional file serves only that single session
     let singleSessions: Array<{ id: string }> = [];
@@ -245,6 +297,21 @@ describe('parseCliArgs', () => {
     });
     expect(singleCode).toBe(0);
     expect(singleSessions.map((s) => s.id)).toEqual(['small-session']);
+  });
+
+  it('closes the server even when a ready hook fails', async () => {
+    let server: http.Server | undefined;
+    await expect(
+      runCli(['--demo', '--no-open', '--port', '0'], {
+        stdout: () => {},
+        stderr: () => {},
+        onServerReady: (running) => {
+          server = running.server;
+          throw new Error('Hook failed');
+        },
+      }),
+    ).rejects.toThrow('Hook failed');
+    expect(server?.listening).toBe(false);
   });
 
   it('resolves platform-specific browser open command safely without shell injection', () => {

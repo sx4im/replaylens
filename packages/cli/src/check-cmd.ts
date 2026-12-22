@@ -17,11 +17,14 @@ import {
   type Usage,
 } from '@replaylens/core';
 import type { CheckCommand, CliRuntimeDeps } from './cli.js';
+import { demoFilePath } from './demo-session.js';
 import {
+  buildDirectFileRef,
   discoverSessionRefs,
   resolveSessionTarget,
   streamSessionWithAdapter,
 } from './session-resolver.js';
+import { terminalLine } from './terminal.js';
 
 /** Structured JSON output emitted by `replaylens check --json`. */
 export interface CheckReportJson {
@@ -118,7 +121,7 @@ function formatTerminalSummary(report: CheckReportJson): string {
     }
   }
 
-  return `${lines.join('\n')}\n`;
+  return `${lines.map(terminalLine).join('\n')}\n`;
 }
 
 /**
@@ -131,7 +134,10 @@ export async function executeCheckCommand(
 ): Promise<number> {
   let ref: SessionRef | null = null;
   try {
-    if (cmd.session) {
+    if (cmd.demo) {
+      ref = await buildDirectFileRef(demoFilePath, 'claude-code');
+      if (!ref) throw new Error('Bundled demo session not found.');
+    } else if (cmd.session) {
       ref = await resolveSessionTarget(cmd.session, {
         dir: cmd.dir,
         adapter: cmd.adapter,
@@ -147,13 +153,15 @@ export async function executeCheckCommand(
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: ${msg}\n`);
+    io.stderr(`Error: ${terminalLine(msg)}\n`);
     return 1;
   }
 
   if (!ref) {
     io.stderr(
-      cmd.session ? `Error: Session not found: "${cmd.session}"\n` : 'Error: No sessions found.\n',
+      cmd.session
+        ? `Error: Session not found: "${terminalLine(cmd.session)}"\n`
+        : 'Error: No sessions found.\n',
     );
     return 1;
   }
@@ -165,7 +173,9 @@ export async function executeCheckCommand(
       : getDefaultPricingTable();
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}\n`);
+    io.stderr(
+      terminalLine(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}`) + '\n',
+    );
     return 1;
   }
 
@@ -176,11 +186,11 @@ export async function executeCheckCommand(
       pricingTable,
       onMetadata: (partial) => Object.assign(metadata, partial),
     })) {
-      steps.push(step);
+      steps.push({ ...step, raw: undefined });
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: ${msg}\n`);
+    io.stderr(`Error: ${terminalLine(msg)}\n`);
     return 1;
   }
 

@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CORE_VERSION } from '@replaylens/core';
+import { CORE_VERSION, registerAdapter, type SessionRef, type Step } from '@replaylens/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createReplayLensServer, type RunningReplayLensServer } from './server.js';
 import { SessionStore } from './session-store.js';
@@ -305,6 +305,113 @@ describe('ReplayLens local server and REST API', () => {
       expect(flaggedSteps.steps.length).toBeGreaterThan(0);
       expect(flaggedSteps.steps.every((s) => s.findingSeverity !== undefined)).toBe(true);
     }
+  });
+
+  it('searches literal case-insensitive text and paginates filtered results with accurate totals', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-search-'));
+    tempDirs.push(dir);
+    const long = 'X'.repeat(1100);
+    const messages = ['Café [a.*] ' + long, 'Café ab', 'CAFÉ [A.*]', 'café [a.*]'];
+    const records = messages.map((content, index) =>
+      JSON.stringify({ type: 'user', uuid: 'm' + index, message: { role: 'user', content } }),
+    );
+    await writeFile(path.join(dir, 'search.jsonl'), records.join('\n'));
+    const store = new SessionStore({ dir });
+    const page = await store.querySteps('search', { q: ' café [a.*] ', offset: 1, limit: 1 });
+    expect(page).toMatchObject({
+      total: 4,
+      filteredTotal: 3,
+      offset: 1,
+      limit: 1,
+      steps: [{ index: 2 }],
+    });
+    expect((await store.querySteps('search', { q: long.toLowerCase() }))?.filteredTotal).toBe(1);
+    expect((await store.querySteps('search', { q: '[', offset: 5 }))?.steps).toEqual([]);
+  });
+
+  it('masks credentials only when requested and preserves the original for a later full download', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-http-masking-'));
+    tempDirs.push(dir);
+    const token = 'ghp_' + 'a'.repeat(36);
+    const log = { type: 'user', cwd: '/demo/project', message: { role: 'user', content: token } };
+    await writeFile(path.join(dir, 'demo.jsonl'), JSON.stringify(log));
+    const srv = await createReplayLensServer({ dir, port: 0 });
+    servers.push(srv);
+    const route = '/api/sessions/demo/export';
+    const initial = await rawRequest(srv.port, route);
+    expect(initial.body).toContain(token);
+    expect(initial.body).not.toContain(log.cwd);
+    const masked = await rawRequest(srv.port, route + '?redactPaths=true&redactSecrets=1');
+    expect(masked.statusCode).toBe(200);
+    expect(masked.body).not.toContain(token);
+    expect(masked.body).not.toContain(log.cwd);
+    expect(masked.body).toContain('REDACTED_SECRET');
+    const full = await rawRequest(srv.port, route + '?redactPaths=false');
+    expect(full.body).toContain(token);
+    expect(full.body).toContain(log.cwd);
+  });
+
+  it('hydrates first-line BOMs and retains unknown and malformed data in downloads', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-http-raw-'));
+    tempDirs.push(dir);
+    const future = { type: 'future', uuid: 'first', data: 'preserve-unrecognized-field' };
+    const malformed = 'malformed-line-with-tail-that-would-be-lost';
+    await writeFile(
+      path.join(dir, 'raw.jsonl'),
+      '\uFEFF' + JSON.stringify(future) + '\n' + malformed,
+    );
+    const store = new SessionStore({ dir });
+    expect((await store.getStepDetail('raw', 'first'))?.raw).toEqual(future);
+    const downloaded = await store.exportSessionHtml('raw');
+    expect(downloaded?.html).toContain(future.data);
+    expect(downloaded?.html).toContain(malformed);
+    expect(
+      (await store.getSessionStepsInternal('raw'))?.steps.every((s) => s.raw === undefined),
+    ).toBe(true);
+  });
+
+  it('shares concurrent discoveries and prevents a superseded scan replacing a refreshed cache', async () => {
+    const adapter = 'cache-test';
+    let scans = 0;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    registerAdapter({
+      id: adapter,
+      name: 'Cache test',
+      async *discover(options): AsyncGenerator<SessionRef> {
+        if (options?.dir !== 'cache-test') return;
+        const generation = ++scans;
+        if (generation === 1) await pending;
+        const id = String(generation);
+        yield {
+          id,
+          adapter,
+          sourcePath: 'session-' + id,
+          projectName: 'demo',
+          projectPath: 'demo',
+          fileSizeBytes: 0,
+          mtimeMs: 0,
+        };
+      },
+      async *stream(): AsyncGenerator<Step> {
+        yield* [];
+      },
+    });
+    const store = new SessionStore({ adapter, dir: 'cache-test' });
+    const first = store.listSessions();
+    const shared = store.listSessions();
+    try {
+      expect(scans).toBe(1);
+      expect((await store.listSessions({ refresh: true }))[0]?.id).toBe('2');
+    } finally {
+      release();
+      await Promise.all([first, shared]);
+    }
+    expect((await store.listSessions())[0]?.id).toBe('2');
+    store.invalidate();
+    expect((await store.listSessions())[0]?.id).toBe('3');
   });
 
   it('caps detail cache with LRU eviction and deduplicates concurrent session loads', async () => {

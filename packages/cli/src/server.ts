@@ -240,7 +240,9 @@ export async function createReplayLensServer(
           return;
         }
         const redactPaths = url.searchParams.get('redactPaths') !== 'false';
-        const exported = await store.exportSessionHtml(sessionId, { redactPaths });
+        const secretFlag = url.searchParams.get('redactSecrets');
+        const redactSecrets = secretFlag === '1' || secretFlag === 'true';
+        const exported = await store.exportSessionHtml(sessionId, { redactPaths, redactSecrets });
         if (!exported) {
           sendJson(res, 404, { error: `Session not found: ${sessionId}` });
           return;

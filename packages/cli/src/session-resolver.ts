@@ -1,9 +1,9 @@
-import { open, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   getAdapter,
   listAdapters,
-  peekCwdFromFile,
+  readSessionHead,
   type AgentAdapter,
   type ParsedSessionMetadata,
   type PricingTable,
@@ -12,7 +12,6 @@ import {
   type StreamOptions,
 } from '@replaylens/core';
 
-const SNIFF_PEEK_BYTES = 16 * 1024;
 const CODEX_RECORD_TYPES = new Set<string>([
   'session_meta',
   'response_item',
@@ -55,14 +54,7 @@ interface HeadSniffResult {
 async function sniffFileHead(filePath: string): Promise<HeadSniffResult> {
   let text = '';
   try {
-    const handle = await open(filePath, 'r');
-    try {
-      const buf = Buffer.allocUnsafe(SNIFF_PEEK_BYTES);
-      const { bytesRead } = await handle.read(buf, 0, SNIFF_PEEK_BYTES, 0);
-      text = buf.subarray(0, bytesRead).toString('utf8');
-    } finally {
-      await handle.close();
-    }
+    text = await readSessionHead(filePath);
   } catch {
     return { looksLikeCodex: false, looksLikeClaudeCode: false };
   }
@@ -194,9 +186,7 @@ export async function buildDirectFileRef(
     adapterId = listAdapters()[0]?.id ?? 'claude-code';
   }
 
-  const detectedCwd = sniff.cwd ?? (await peekCwdFromFile(resolved));
-  const parentDir = path.dirname(resolved);
-  const projectPath = detectedCwd ?? parentDir;
+  const projectPath = sniff.cwd ?? path.dirname(resolved);
 
   return {
     id: path.basename(resolved, path.extname(resolved)),
@@ -223,11 +213,17 @@ export async function discoverSessionRefs(
 
   const adapters = selectAdapters(opts.adapter);
   const bySourcePath = new Map<string, SessionRef[]>();
+  const useAllAdapters = !opts.adapter || opts.adapter === 'all';
+  const sharedDir = useAllAdapters && opts.dir !== undefined;
 
   for (const adapter of adapters) {
+    // In a shared directory each built-in adapter can claim the other's logs.
+    // Keep both claims until we know which adapter owns the sidechain flag.
+    const deferSidechainFilter =
+      sharedDir && (adapter.id === 'codex' || adapter.id === 'claude-code');
     for await (const ref of adapter.discover({
       dir: opts.dir,
-      includeSidechains: opts.includeSidechains,
+      includeSidechains: deferSidechainFilter || opts.includeSidechains,
     })) {
       const key = path.resolve(ref.sourcePath);
       const existing = bySourcePath.get(key);
@@ -239,14 +235,13 @@ export async function discoverSessionRefs(
     }
   }
 
-  const useAllAdapters = !opts.adapter || opts.adapter === 'all';
   const hasCodexAdapter = getAdapter('codex') !== undefined;
   const refs: SessionRef[] = [];
 
   for (const [resolvedPath, candidates] of bySourcePath.entries()) {
     if (candidates.length === 1) {
       const only = candidates[0];
-      if (!only) continue;
+      if (!only || (only.isSidechain && !opts.includeSidechains)) continue;
       if (useAllAdapters && hasCodexAdapter && only.adapter === 'claude-code') {
         const sniff = await sniffFileHead(resolvedPath);
         if (sniff.looksLikeCodex && !sniff.looksLikeClaudeCode) {
@@ -280,13 +275,36 @@ export async function discoverSessionRefs(
     const preferred = sniff.looksLikeCodex
       ? (candidates.find((c) => c.adapter === 'codex') ?? candidates[0])
       : (candidates.find((c) => c.adapter === 'claude-code') ?? candidates[0]);
-    if (preferred) {
+    if (preferred && (!preferred.isSidechain || opts.includeSidechains)) {
       refs.push(preferred);
     }
   }
 
+  disambiguateSessionIds(refs);
   refs.sort((a, b) => b.mtimeMs - a.mtimeMs || a.id.localeCompare(b.id));
   return refs;
+}
+
+// A copied transcript can share its basename or embedded ID with another log.
+// Assign suffixes in path order so editing a log doesn't redirect existing links.
+function disambiguateSessionIds(refs: SessionRef[]): void {
+  const occupied = new Set(refs.map((ref) => ref.id));
+  if (occupied.size === refs.length) return;
+
+  refs.sort((a, b) => a.sourcePath.localeCompare(b.sourcePath));
+  const next = new Map<string, number>();
+  for (const [index, ref] of refs.entries()) {
+    let suffix = next.get(ref.id);
+    if (suffix === undefined) {
+      next.set(ref.id, 2);
+      continue;
+    }
+    while (occupied.has(`${ref.id}~${suffix}`)) suffix += 1;
+    const id = `${ref.id}~${suffix}`;
+    occupied.add(id);
+    next.set(ref.id, suffix + 1);
+    refs[index] = { ...ref, id };
+  }
 }
 
 /**

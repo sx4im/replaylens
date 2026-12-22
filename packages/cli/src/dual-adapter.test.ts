@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm, utimes } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeSession, discoverSessions } from './api.js';
 import type { CheckReportJson } from './check-cmd.js';
 import { runCli } from './cli.js';
+import { buildDirectFileRef } from './session-resolver.js';
 import { SessionStore } from './session-store.js';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +78,93 @@ describe('Dual-adapter end-to-end integration (Claude Code + OpenAI Codex CLI)',
     expect(codexOnly).toHaveLength(2);
     expect(codexOnly.every((r) => r.adapter === 'codex')).toBe(true);
     expect(codexOnly[0]?.id).toBe('codex-sess-medium-002');
+  });
+
+  it('respects sidechain filtering in a shared tree even when another adapter claims the file', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-shared-children-'));
+    tempDirs.push(dir);
+    const subDir = path.join(dir, 'project', 'parent', 'subagents');
+    await mkdir(subDir, { recursive: true });
+    await copyFile(
+      path.join(claudeFixturesDir, 'small-session.jsonl'),
+      path.join(subDir, 'child.jsonl'),
+    );
+    const codex = path.join(dir, 'rollout.jsonl');
+    const meta = {
+      type: 'session_meta',
+      payload: {
+        id: 'codex-child',
+        cwd: '/demo/codex',
+        source: { subagent: { thread_spawn: { parent_thread_id: 'codex-parent' } } },
+      },
+    };
+    await writeFile(codex, JSON.stringify(meta));
+    for (const adapter of ['all', 'codex', 'claude-code']) {
+      expect(await discoverSessions({ dir, adapter })).toEqual([]);
+    }
+    const included = await discoverSessions({ dir, includeSidechains: true });
+    expect(included).toHaveLength(2);
+    expect(included).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'parent/child',
+          adapter: 'claude-code',
+          isSidechain: true,
+          parentSessionId: 'parent',
+        }),
+        expect.objectContaining({
+          id: 'codex-child',
+          adapter: 'codex',
+          isSidechain: true,
+          parentSessionId: 'codex-parent',
+        }),
+      ]),
+    );
+  });
+
+  it('chooses Codex when a session header is larger than the initial read', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-shared-large-'));
+    tempDirs.push(dir);
+    const file = path.join(dir, 'large.jsonl');
+    const meta = {
+      type: 'session_meta',
+      payload: {
+        id: 'long-header',
+        cwd: '/demo/large',
+        base_instructions: { text: 'x'.repeat(100_000) },
+      },
+    };
+    await writeFile(file, JSON.stringify(meta) + '\n');
+    const ref = { adapter: 'codex', projectPath: '/demo/large' };
+    expect(await buildDirectFileRef(file)).toMatchObject(ref);
+    expect(await discoverSessions({ dir })).toMatchObject([{ ...ref, id: 'long-header' }]);
+    expect(await discoverSessions({ dir, adapter: 'claude-code' })).toEqual([]);
+  });
+
+  it('keeps duplicate basenames addressable across mtime changes without shadowing existing IDs', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-colliding-ids-'));
+    tempDirs.push(dir);
+    const paths = ['a/same.jsonl', 'b/same.jsonl', 'c/same~2.jsonl'];
+    for (const relative of paths) {
+      const file = path.join(dir, relative);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(
+        file,
+        JSON.stringify({ type: 'user', message: { role: 'user', content: relative[0] } }),
+      );
+      await utimes(file, 1000, 1000);
+    }
+    const store = new SessionStore({ dir });
+    const list = await store.listSessions();
+    expect(list).toHaveLength(3);
+    expect(new Set(list.map((session) => session.id)).size).toBe(3);
+    expect(list.map((session) => session.title).sort()).toEqual(['a', 'b', 'c']);
+    expect(list.find((session) => session.id === 'same~2')?.title).toBe('c');
+    await utimes(path.join(dir, 'b', 'same.jsonl'), 2000, 2000);
+    for (const item of list) {
+      const detail = await store.getSessionSummary(item.id, { refresh: true });
+      expect(detail?.session.title).toBe(item.title);
+    }
   });
 
   it('auto-discovers Claude Code and Codex native stores via CLAUDE_CONFIG_DIR and CODEX_HOME', async () => {

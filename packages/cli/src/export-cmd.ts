@@ -1,19 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  CORE_VERSION,
-  DEFAULT_DETECTORS,
-  EXPORT_PRIVACY_WARNING,
-  exportSessionToHtml,
-  getDefaultPricingTable,
-  loadPricingTable,
-  runDetectors,
-  summarizeSession,
-  type ParsedSessionMetadata,
-  type Step,
-} from '@replaylens/core';
+import { EXPORT_PRIVACY_WARNING, getDefaultPricingTable, loadPricingTable } from '@replaylens/core';
+import { exportSessionHtml } from './api.js';
 import type { CliRuntimeDeps, ExportCommand } from './cli.js';
-import { resolveSessionTarget, streamSessionWithAdapter } from './session-resolver.js';
+import { resolveSessionTarget } from './session-resolver.js';
+import { terminalLine } from './terminal.js';
 
 /**
  * Executes `replaylens export <session> --out <file>` end-to-end.
@@ -34,11 +24,11 @@ export async function executeExportCommand(
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: ${msg}\n`);
+    io.stderr(`Error: ${terminalLine(msg)}\n`);
     return 1;
   }
   if (!ref) {
-    io.stderr(`Error: Session not found: "${cmd.session}"\n`);
+    io.stderr(`Error: Session not found: "${terminalLine(cmd.session)}"\n`);
     return 1;
   }
 
@@ -49,46 +39,50 @@ export async function executeExportCommand(
       : getDefaultPricingTable();
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}\n`);
+    io.stderr(
+      terminalLine(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}`) + '\n',
+    );
     return 1;
   }
 
-  const metadata: Partial<ParsedSessionMetadata> = {};
-  const steps: Step[] = [];
-  for await (const step of streamSessionWithAdapter(ref, {
-    pricingTable,
-    onMetadata: (partial) => Object.assign(metadata, partial),
-  })) {
-    steps.push(step);
+  const outAbs = path.resolve(cmd.outPath);
+  let result;
+  try {
+    result = await exportSessionHtml(ref, {
+      pricingTable,
+      redactPaths: cmd.redactPaths,
+      redactSecrets: cmd.redactSecrets,
+      maxOutputBytes: cmd.maxOutputBytes,
+      maxExportMb: cmd.maxExportMb,
+      outPath: outAbs,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    io.stderr(`Error: ${terminalLine(msg)}\n`);
+    return 1;
   }
 
-  const session = summarizeSession(ref, steps, metadata);
-  const findingsReport = runDetectors(steps, DEFAULT_DETECTORS, { pricingTable });
-
-  const result = exportSessionToHtml(session, steps, findingsReport, {
-    redactPaths: cmd.redactPaths,
-    maxOutputBytes: cmd.maxOutputBytes,
-    maxExportMb: cmd.maxExportMb,
-    version: CORE_VERSION,
-  });
-
-  const outAbs = path.resolve(cmd.outPath);
-  await mkdir(path.dirname(outAbs), { recursive: true });
-  await writeFile(outAbs, result.html, 'utf8');
-
+  const { session } = result.bundle;
+  const { findingsReport } = result;
   const sizeKb = (result.byteLength / 1024).toFixed(1);
   io.stdout(
-    `Exported session "${session.id}" (${steps.length} steps, ${findingsReport.summary.totalFindings} findings) -> ${outAbs} (${sizeKb} KB)\n`,
+    `Exported session "${terminalLine(session.id)}" (${session.totals.steps} steps, ${findingsReport.summary.totalFindings} findings) -> ${terminalLine(outAbs)} (${sizeKb} KB)\n`,
   );
   if (result.bundle.exportMeta.redactedPaths) {
     io.stdout('Path redaction: enabled (<PROJECT> / <HOME>)\n');
   }
-  if (
-    result.bundle.exportMeta.truncatedStepsCount > 0 ||
-    result.bundle.exportMeta.strippedRawCount > 0
-  ) {
+  if (result.bundle.exportMeta.redactedSecrets) {
+    io.stdout('Secret redaction is best effort. Review the replay before sharing.\n');
+  }
+  const { truncatedStepsCount, strippedRawCount, budgetBytes } = result.bundle.exportMeta;
+  if (truncatedStepsCount || strippedRawCount) {
     io.stdout(
-      `Truncation applied: ${result.bundle.exportMeta.truncatedStepsCount} step outputs truncated, ${result.bundle.exportMeta.strippedRawCount} raw payloads omitted.\n`,
+      `Truncation applied: ${truncatedStepsCount} step ${truncatedStepsCount === 1 ? 'output' : 'outputs'} shortened, ${strippedRawCount} raw ${strippedRawCount === 1 ? 'record' : 'records'} omitted.\n`,
+    );
+  }
+  if (result.byteLength > budgetBytes) {
+    io.stderr(
+      `WARNING: The replay exceeds the requested size budget (${result.byteLength} bytes, target ${budgetBytes}). Some records must be retained.\n`,
     );
   }
 

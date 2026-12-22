@@ -2,12 +2,19 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { CORE_VERSION, loadPricingTable, type FindingSeverity } from '@replaylens/core';
+import {
+  CORE_VERSION,
+  getDefaultPricingTable,
+  loadPricingTable,
+  type FindingSeverity,
+} from '@replaylens/core';
 import { executeCheckCommand } from './check-cmd.js';
+import { demoFilePath } from './demo-session.js';
 import { executeExportCommand } from './export-cmd.js';
 import { openBrowser } from './open-browser.js';
 import { createReplayLensServer, type RunningReplayLensServer } from './server.js';
 import { validateAdapterFilter } from './session-resolver.js';
+import { terminalLine } from './terminal.js';
 
 /** Parsed serve command configuration. */
 export interface ServeCommand {
@@ -32,6 +39,8 @@ export interface ExportCommand {
   adapter?: string;
   pricingPath?: string;
   redactPaths: boolean;
+  /** Best-effort masking of recognized credentials in exported HTML. Defaults to off. */
+  redactSecrets?: boolean;
   maxOutputBytes?: number;
   maxExportMb?: number;
 }
@@ -39,6 +48,8 @@ export interface ExportCommand {
 /** Parsed check subcommand configuration. */
 export interface CheckCommand {
   command: 'check';
+  /** Check just the bundled sample without scanning local session directories. */
+  demo?: boolean;
   session?: string;
   dir?: string;
   adapter?: string;
@@ -51,7 +62,12 @@ export interface CheckCommand {
 
 /** Union of all supported ReplayLens CLI commands. */
 export type ParsedCliCommand =
-  ServeCommand | ExportCommand | CheckCommand | { command: 'help' } | { command: 'version' };
+  | ServeCommand
+  | ExportCommand
+  | CheckCommand
+  | { command: 'pricing' }
+  | { command: 'help' }
+  | { command: 'version' };
 
 /** Typed error thrown when CLI arguments are invalid. */
 export class CliParseError extends Error {
@@ -83,14 +99,15 @@ export function formatHelpText(): string {
     `ReplayLens v${CORE_VERSION} — DevTools for coding agents (100% local, zero telemetry)`,
     '',
     'Usage: replaylens [session.jsonl] [options]',
-    '       replaylens check [session-or-file] [options]',
+    '       replaylens check [session-or-file | --demo | --latest] [options]',
     '       replaylens export <session-id-or-file> --out <replay.html> [options]',
+    '       replaylens pricing --print      Print built-in USD rates as JSON for --pricing',
     '',
     'Server options:',
     `  -p, --port <number>      Port to bind on 127.0.0.1 (default: ${DEFAULT_PORT})`,
     '  -d, --dir <path>         Override sessions directory',
     '      --adapter <id>       Filter adapter: all (default), claude-code, codex',
-    '      --demo               Launch with the bundled sample session',
+    '      --demo               Open or check only the bundled sample session',
     '      --pricing <path>     Path to custom pricing JSON file',
     '      --no-open            Do not open the browser automatically',
     '      --include-sidechains Include subagent sidechain logs in session list',
@@ -103,6 +120,7 @@ export function formatHelpText(): string {
     'Export options:',
     '  -o, --out <path>         Output path for self-contained HTML replay (required)',
     '      --redact-paths       Replace local home and project paths with placeholders',
+    '      --redact-secrets     Mask common credentials. Review the file before sharing.',
     '      --max-output-bytes   Per-step output truncation cap in bytes (default: 16384)',
     '      --max-export-mb      Total HTML export size budget in MB (default: 5)',
     '',
@@ -129,7 +147,7 @@ function parsePositiveInt(raw: string, flagName: string): number {
     throw new CliParseError(`Invalid value "${raw}" for ${flagName}. Expected a positive integer.`);
   }
   const n = Number.parseInt(raw, 10);
-  if (n <= 0) {
+  if (!Number.isSafeInteger(n) || n <= 0) {
     throw new CliParseError(`Invalid value "${raw}" for ${flagName}. Expected a positive integer.`);
   }
   return n;
@@ -179,6 +197,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
         adapter: { type: 'string' },
         demo: { type: 'boolean', default: false },
         pricing: { type: 'string' },
+        print: { type: 'boolean' },
         'no-open': { type: 'boolean', default: false },
         'include-sidechains': { type: 'boolean', default: false },
         latest: { type: 'boolean', default: false },
@@ -186,6 +205,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
         'fail-on': { type: 'string' },
         out: { type: 'string', short: 'o' },
         'redact-paths': { type: 'boolean', default: false },
+        'redact-secrets': { type: 'boolean', default: false },
         'max-output-bytes': { type: 'string' },
         'max-export-mb': { type: 'string' },
         help: { type: 'boolean', short: 'h', default: false },
@@ -207,14 +227,47 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   }
 
   const firstPos = positionals[0];
+  if (firstPos === 'pricing' || values['print']) {
+    if (firstPos !== 'pricing' || !values['print'] || argv.length !== 2) {
+      throw new CliParseError('Usage: replaylens pricing --print');
+    }
+    return { command: 'pricing' };
+  }
+  if (firstPos !== 'export' && (values['redact-secrets'] || values['redact-paths'])) {
+    throw new CliParseError('Redaction flags are available for HTML export only.');
+  }
+  const hasSubcommand = firstPos === 'check' || firstPos === 'export';
+  if (positionals.length > (hasSubcommand ? 2 : 1)) {
+    throw new CliParseError('Expected at most one session argument.');
+  }
+  const demo = values['demo'] === true;
+  if (demo) {
+    if (firstPos === 'export') {
+      throw new CliParseError('--demo is available for the inspector and check command only.');
+    }
+    const target = firstPos === 'check' ? positionals[1] : firstPos;
+    if (target !== undefined || values['dir'] !== undefined || values['latest'] === true) {
+      throw new CliParseError('Use --demo without a session argument, --dir or --latest.');
+    }
+    const adapter = typeof values['adapter'] === 'string' ? values['adapter'].trim() : undefined;
+    if (adapter && adapter !== 'all' && adapter !== 'claude-code') {
+      throw new CliParseError('The bundled --demo session uses the claude-code adapter.');
+    }
+  }
   if (firstPos === 'check') {
     const session = positionals[1];
+    if (session !== undefined && session.trim().length === 0) {
+      throw new CliParseError(
+        'Expected a session ID or file. Use --latest to check the newest session.',
+      );
+    }
     const latest = values['latest'] === true;
     if (session && latest) {
       throw new CliParseError('Cannot specify both a <session-or-file> argument and --latest.');
     }
     const result: CheckCommand = {
       command: 'check',
+      ...(demo ? { demo } : {}),
       latest,
       json: values['json'] === true,
       includeSidechains: values['include-sidechains'] === true,
@@ -253,6 +306,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       session,
       outPath,
       redactPaths: values['redact-paths'] === true,
+      ...(values['redact-secrets'] === true ? { redactSecrets: true } : {}),
     };
     if (typeof values['dir'] === 'string') {
       result.dir = values['dir'];
@@ -288,7 +342,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
     command: 'serve',
     port,
     portExplicit,
-    demo: values['demo'] === true,
+    demo,
     open: values['no-open'] !== true,
     includeSidechains: values['include-sidechains'] === true,
   };
@@ -314,12 +368,11 @@ const defaultDeps: CliRuntimeDeps = {
 
 async function startServerWithFallback(
   cmd: ServeCommand,
-  resolvedDir: string | undefined,
   webDistDir: string | undefined,
 ): Promise<{ running: RunningReplayLensServer; fellBackFrom?: number }> {
   const baseOptions = {
-    dir: resolvedDir,
-    filePath: cmd.filePath,
+    dir: cmd.dir,
+    filePath: cmd.demo ? demoFilePath : cmd.filePath,
     adapter: cmd.adapter,
     pricingPath: cmd.pricingPath,
     includeSidechains: cmd.includeSidechains,
@@ -366,7 +419,7 @@ export async function runCli(
     cmd = parseCliArgs(argv);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: ${msg}\n`);
+    io.stderr(`Error: ${terminalLine(msg)}\n`);
     return 1;
   }
 
@@ -376,6 +429,10 @@ export async function runCli(
   }
   if (cmd.command === 'version') {
     io.stdout(`${CORE_VERSION}\n`);
+    return 0;
+  }
+  if (cmd.command === 'pricing') {
+    io.stdout(`${JSON.stringify(getDefaultPricingTable(), null, 2)}\n`);
     return 0;
   }
   if (cmd.command === 'serve') {
@@ -388,7 +445,7 @@ export async function runCli(
         validateAdapterFilter(cmd.adapter);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        io.stderr(`Error: ${msg}\n`);
+        io.stderr(`Error: ${terminalLine(msg)}\n`);
         return 1;
       }
     }
@@ -399,32 +456,22 @@ export async function runCli(
         await loadPricingTable(cmd.pricingPath);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        io.stderr(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}\n`);
+        io.stderr(
+          terminalLine(`Error: Failed to load pricing file "${cmd.pricingPath}": ${msg}`) + '\n',
+        );
         return 1;
       }
     }
 
     if (cmd.filePath && !existsSync(cmd.filePath)) {
-      io.stderr(`Error: Session file not found: "${cmd.filePath}"\n`);
+      io.stderr(`Error: Session file not found: "${terminalLine(cmd.filePath)}"\n`);
       return 1;
     }
 
     const thisDir = path.dirname(fileURLToPath(import.meta.url));
-    let resolvedDir = cmd.dir;
-    if (cmd.demo) {
-      const candidateDemoDirs = [
-        path.resolve(thisDir, '../examples'),
-        path.resolve(thisDir, '../../examples'),
-        path.resolve(thisDir, '../../../examples'),
-      ];
-      const demoDir = candidateDemoDirs.find((d) =>
-        existsSync(path.join(d, 'sample-session.jsonl')),
-      );
-      if (!demoDir) {
-        io.stderr('Error: Bundled demo session not found.\n');
-        return 1;
-      }
-      resolvedDir = demoDir;
+    if (cmd.demo && !existsSync(demoFilePath)) {
+      io.stderr('Error: Bundled demo session not found.\n');
+      return 1;
     }
 
     const candidateWebDirs = [
@@ -435,14 +482,14 @@ export async function runCli(
 
     let started: { running: RunningReplayLensServer; fellBackFrom?: number };
     try {
-      started = await startServerWithFallback(cmd, resolvedDir, webDistDir);
+      started = await startServerWithFallback(cmd, webDistDir);
     } catch (err: unknown) {
       const msg = isAddrInUseError(err)
         ? `Port ${cmd.port} is already in use. Pass --port <number> to choose another port.`
         : err instanceof Error
           ? err.message
           : String(err);
-      io.stderr(`Error: ${msg}\n`);
+      io.stderr(`Error: ${terminalLine(msg)}\n`);
       return 1;
     }
 
@@ -454,8 +501,11 @@ export async function runCli(
     io.stdout('Press Ctrl+C to stop.\n');
 
     if (io.onServerReady) {
-      await io.onServerReady(running);
-      await running.close();
+      try {
+        await io.onServerReady(running);
+      } finally {
+        await running.close();
+      }
       return 0;
     }
 
