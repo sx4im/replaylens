@@ -27,7 +27,7 @@ Run one command in your terminal for OpenCode, Claude Code and Codex. Use Git an
 npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
 ```
 
-The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.3.1 or later. With permission, it can run the [pinned GitHub package](https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz) through npx on first use. Its [npm download setting](https://docs.npmjs.com/cli/using-npm/config/#allow-remote) applies to that command only. It disables install scripts.
+The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.4.0 or later. With permission, it can run `npx --yes --ignore-scripts replaylens@0.4.0` on first use. The [pinned GitHub package](https://github.com/sx4im/replaylens/releases/download/v0.4.0/replaylens-0.4.0.tgz) is a fallback when the registry is unavailable. Both commands disable installation scripts.
 
 Restart the client and ask “Use ReplayLens to check the demo for token waste.” You can also select the skill directly.
 
@@ -72,6 +72,7 @@ import {
   inspectSession,
   analyzeSession,
   exportSessionHtml,
+  exportSummaryHtml,
   createReplayLensServer,
 } from 'replaylens';
 
@@ -84,6 +85,9 @@ console.log(inspection.session.title, inspection.steps.length, inspection.files.
 
 const analysis = await analyzeSession(ref, { failOn: 'warning' });
 console.log(analysis.passed, analysis.matchedFindings);
+
+const summary = await exportSummaryHtml(ref, { outPath: './summary.html' });
+console.log(summary.byteLength);
 
 const replay = await exportSessionHtml(ref, {
   redactPaths: true,
@@ -102,6 +106,8 @@ try {
 }
 ```
 
-`inspectSession`, `analyzeSession` and `exportSessionHtml` also accept a file path or session ID. Supply `pricingPath` for a [custom JSON table](pricing.md) or `pricingTable` for an in-memory table. Raw records are omitted from normal inspections unless requested.
+`inspectSession`, `analyzeSession`, `exportSummaryHtml` and `exportSessionHtml` also accept a file path or session ID. Supply `pricingPath` for a [custom JSON table](pricing.md) or `pricingTable` for an in-memory table. Raw records are omitted from normal inspections unless requested.
 
-The Node export helper defaults to `redactPaths: true` and `redactSecrets: false`. Both CLI flags are opt-in. The helper applies the masks to `html` and `bundle`. Its separate `session` and `findingsReport` properties contain original data. Omit `outPath` to generate the replay in memory. Always review [the export](export-budget.md) before sharing it.
+`exportSummaryHtml` returns only `html`, `byteLength` and a generic `filename`. Use it for a [report of aggregate metrics](export-budget.md) without session identifiers or transcript text. Omit `outPath` on either export function to generate the document in memory.
+
+`exportSessionHtml` defaults to `redactPaths: true` and `redactSecrets: false`. Both CLI flags are opt-in. The helper applies the masks to `html` and `bundle`. Its separate `session` and `findingsReport` properties contain original data. Always review an interactive replay before sharing it.

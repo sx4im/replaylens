@@ -26,4 +26,4 @@ We aim to acknowledge reports within 48 hours and publish a fix promptly.
 - **Read-only:** ReplayLens never modifies or deletes your source agent logs.
 - **Zero telemetry:** Zero outbound network calls in product code.
 - **Offline replay.** The viewer allows only its embedded script by SHA-256 hash. It escapes HTML-sensitive characters in JSON and blocks external resources, forms and base URLs.
-- **Export privacy.** [Optional masks](docs/export-budget.md) recognize common paths and credentials. Private data can remain, including in raw JSON. Review replays before sharing. Treat check reports and the local server as sensitive too. Any process with access to your loopback interface can make direct requests.
+- **Export privacy.** Use [summary-only HTML](docs/export-budget.md) to share aggregate metrics without transcript text. [Optional masks](docs/export-budget.md) recognize common paths and credentials. Private data can remain, including in raw JSON. Review replays before sharing. Treat check reports and the local server as sensitive too. Any process with access to your loopback interface can make direct requests.

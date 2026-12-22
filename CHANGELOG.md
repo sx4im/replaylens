@@ -4,6 +4,29 @@ All notable changes to ReplayLens are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-22
+
+### Share a session summary
+
+Select **Export → Export summary only** in the inspector. The static HTML page shows token usage, step counts, estimated costs and findings by severity. It contains no prompts, source code, file paths, session IDs, scripts or hidden replay data. Use the [Node API](https://github.com/sx4im/replaylens/blob/v0.4.0/docs/plugins.md#node-api) or run it directly with Node.js 20 or later.
+
+```bash
+npx --yes --ignore-scripts replaylens@0.4.0 export ./session.jsonl --summary-only --out summary.html
+```
+
+### Fixed
+
+- Project path masking covers more mixed separators, escaped JSON paths and URL-encoded names. The session header also hides the project name. Full and masked replays still contain transcript data. [Choose what to share](https://github.com/sx4im/replaylens/blob/v0.4.0/docs/export-budget.md).
+- Streaming and large-timeline tests now run separately from competing test workers with the same time and memory limits.
+
+### Install in OpenCode, Claude Code and Codex
+
+```bash
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
+```
+
+Reopen the client and ask “Use ReplayLens to check the demo for token waste.” [Full changelog](https://github.com/sx4im/replaylens/blob/v0.4.0/CHANGELOG.md)
+
 ## [0.3.1] - 2026-12-22
 
 ### Fixed

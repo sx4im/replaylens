@@ -43,20 +43,20 @@ Open **Fix invoice discount edge case** and press `3`. The agent read the same f
 
 ## Install
 
-With Node.js 20 or later, run the pinned v0.3.1 CLI from GitHub in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
+With Node.js 20 or later, run the pinned v0.4.0 CLI from GitHub in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
 
 ```bash
-npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz replaylens --demo
+npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.4.0/replaylens-0.4.0.tgz replaylens --demo
 ```
 
-For repeated use, install the latest npm release. Check the installed version before working with real logs. Use 0.3.1 or later for OpenCode exports.
+For repeated use, install the latest npm release. Check the installed version before working with real logs. Use 0.4.0 or later for summary-only exports.
 
 ```bash
 npm install -g replaylens
 replaylens --version
 ```
 
-You can also download the [v0.3.1 package](https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz) and run `npm install -g ./replaylens-0.3.1.tgz` from the download directory.
+You can also download the [v0.4.0 package](https://github.com/sx4im/replaylens/releases/download/v0.4.0/replaylens-0.4.0.tgz) and run `npm install -g ./replaylens-0.4.0.tgz` from the download directory.
 
 **Check `replaylens --version` before using `check --demo`.** Versions before 0.3.0 can select a real session for that command. The interactive `--demo` above uses the bundled example.
 
@@ -124,6 +124,16 @@ To test the gate without a transcript on ReplayLens 0.3.0 or later, run `replayl
 
 ## Export an offline replay
 
+**Sharing usage or cost figures?** Choose **Export → Export summary only** in the inspector or run this command with ReplayLens 0.4.0 or later.
+
+```bash
+replaylens export ./session.jsonl --summary-only --out summary.html
+```
+
+The [static summary](docs/export-budget.md) contains step and token counts, estimated costs, finding counts by severity and estimated waste. It omits prompts, tool output, source code, paths, identifiers and raw records. Check that the totals themselves are appropriate to share.
+
+For an interactive replay with the underlying evidence, use both masking filters.
+
 ```bash
 replaylens export ./session.jsonl --out replay.html --redact-paths --redact-secrets
 ```
@@ -147,12 +157,13 @@ Try `/replaylens:check --demo`. See [plugin setup and skill scopes](docs/plugins
 Install `npm install replaylens` in your project. The ESM package includes TypeScript declarations.
 
 ```js
-import { analyzeSession, exportSessionHtml } from 'replaylens';
+import { analyzeSession, exportSessionHtml, exportSummaryHtml } from 'replaylens';
 
 const file = './session.jsonl';
 const result = await analyzeSession(file, { failOn: 'warning' });
 console.log(result.summary.totalFindings, result.passed);
 
+await exportSummaryHtml(file, { outPath: './summary.html' });
 await exportSessionHtml(file, {
   outPath: './replay.html',
   redactPaths: true,
@@ -186,6 +197,7 @@ await exportSessionHtml(file, {
 | `--json` · `--fail-on high\|warning\|info`         | Write a machine-readable report or set a failure threshold.                         |
 | `pricing --print` · `--pricing <file>`             | Print the built-in table or supply [custom model prices](docs/pricing.md).          |
 | `export <id-or-file> -o <file>`                    | Write standalone HTML. `--out` also works.                                          |
+| `--summary-only`                                   | Export aggregate counts and estimated costs without the transcript.                 |
 | `--redact-paths` · `--redact-secrets`              | Request each export filter independently.                                           |
 | `--max-output-bytes <n>` · `--max-export-mb <n>`   | Adjust the 16 KiB per-field limit and 5 MiB [export budget](docs/export-budget.md). |
 | `-h, --help` · `-v, --version`                     | Show usage or version.                                                              |

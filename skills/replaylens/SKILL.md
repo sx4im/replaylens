@@ -5,7 +5,7 @@ description: Inspect Claude Code and OpenAI Codex CLI logs and OpenCode session 
 
 # ReplayLens
 
-Check `replaylens --version` first. Use version 0.3.1 or later with Node.js 20 or later. If the CLI is missing or older and downloads are allowed, replace `replaylens` with `npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz replaylens`. This runs the pinned GitHub release without a global install. Keep npm configuration unchanged. If only registry downloads are allowed, use `npx --yes --ignore-scripts replaylens@0.3.1` when available. Never run a demo check on a version older than 0.3.0. It can select real logs.
+Check `replaylens --version` first. Use version 0.4.0 or later with Node.js 20 or later. If the CLI is missing or older and downloads are allowed, replace `replaylens` with `npx --yes --ignore-scripts replaylens@0.4.0`. If npm is unavailable and GitHub downloads are allowed, the same release is available via `npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.4.0/replaylens-0.4.0.tgz replaylens`. Keep npm configuration unchanged. Never run a demo check on a version older than 0.3.0. It can select real logs.
 
 ## Protect the transcript
 
@@ -44,10 +44,18 @@ Run `replaylens --demo` for an example or `replaylens ./session.jsonl` for a req
 
 ## Export on request
 
-Use a fresh output path for a standalone replay. Preserve existing work. If a destination exists, choose another name or confirm replacement.
+Use a fresh, neutral output filename. If a destination exists, choose another name or confirm replacement. Keep exports local unless the user authorizes distribution.
+
+For sharing counts, estimated cost or waste, use a summary. It omits transcript text and identifiers. Confirm the figures themselves may be shared. If the CLI does not support this flag, stop. Never substitute a replay.
+
+```bash
+replaylens export ./session.jsonl --summary-only --out summary.html
+```
+
+For an interactive replay with the underlying evidence, apply both masks.
 
 ```bash
 replaylens export ./session.jsonl --out replay.html --redact-paths --redact-secrets
 ```
 
-Both filters are best effort. Code, prompts, paths and credentials can remain in embedded data. Review before sharing and keep the replay local unless the user authorizes distribution.
+Both filters are best effort. Code, prompts, paths and credentials can remain in embedded data. Review the replay before sharing.

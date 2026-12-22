@@ -1,2 +1,2 @@
 /** Core library version shared across CLI, server, and offline exports. */
-export const CORE_VERSION = '0.3.1';
+export const CORE_VERSION = '0.4.0';
