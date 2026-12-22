@@ -133,4 +133,53 @@ describe('summarizeSession', () => {
     expect((session.title ?? '').length).toBeLessThanOrEqual(72);
     expect(session.title).toContain('Refactor the authentication middleware');
   });
+
+  it('handles out-of-order timestamps, a missing model and a Unicode fallback title', () => {
+    const ref: SessionRef = {
+      id: 'mixed',
+      adapter: 'codex',
+      sourcePath: 'demo.jsonl',
+      projectName: 'demo',
+      projectPath: '/demo',
+      fileSizeBytes: 500,
+      mtimeMs: 1,
+    };
+    const base: Step = {
+      id: 'u0',
+      index: 0,
+      kind: 'user_message',
+      timestamp: 'invalid',
+      durationMs: null,
+      usage: null,
+      costUsd: null,
+      summary: 'User message',
+      isError: false,
+      raw: {},
+    };
+    const prefix = 'a'.repeat(70);
+    const steps: Step[] = [
+      base,
+      {
+        ...base,
+        index: 1,
+        id: 'u1',
+        summary: prefix + '🔧 repair',
+        timestamp: '2026-01-01T00:00:03Z',
+      },
+      {
+        ...base,
+        index: 2,
+        id: 'a1',
+        kind: 'assistant_message',
+        timestamp: '2026-01-01T00:00:01Z',
+        usage: { inputTokens: 15, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    ];
+    const summary = summarizeSession(ref, steps);
+    expect(summary.title).toBe(prefix + '…');
+    expect(summary.durationMs).toBe(2000);
+    expect(summary.models).toMatchObject([{ model: 'unknown', stepCount: 1, costUsd: null }]);
+    expect(summary.totals).toMatchObject({ costUsd: null, hasUnknownModelCost: true });
+    expect(summarizeSession(ref, [base]).title).toBeUndefined();
+  });
 });

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,6 +24,8 @@ describe('cross-platform path helpers', () => {
   });
 
   it('extracts project basename on POSIX and Windows paths', () => {
+    expect(projectNameFromPath('/')).toBe('/');
+    expect(projectNameFromPath('')).toBe('unknown');
     expect(projectNameFromPath('/Users/dev/projects/replaylens')).toBe('replaylens');
     expect(projectNameFromPath('C:\\Users\\dev\\projects\\replaylens\\')).toBe('replaylens');
     expect(projectNameFromPath('solo')).toBe('solo');
@@ -102,6 +104,51 @@ describe('discoverClaudeCodeSessions', () => {
       projectPath: 'C:/Users/dev/demo-repo',
       projectName: 'demo-repo',
     });
+  });
+
+  it('keeps readable sessions during a rescan with missing or partial files', async () => {
+    const unavailable = async () => {
+      throw new Error('ENOENT');
+    };
+    const file = (name: string) => ({ name, isFile: true, isDirectory: false });
+    const folder = (name: string) => ({ name, isFile: false, isDirectory: true });
+    const fs: DiscoveryFsOps = {
+      defaultProjectsDir: () => '/logs',
+      joinPath: path.posix.join,
+      readDir: async (dir) => {
+        if (dir === '/logs') return [file('notes.txt'), folder('gone'), folder('-demo-app')];
+        if (dir === '/logs/-demo-app') {
+          return [file('new.jsonl'), file('busy.jsonl'), file('removed.jsonl'), folder('new')];
+        }
+        return unavailable();
+      },
+      stat: async (filePath) =>
+        filePath.endsWith('removed.jsonl') ? unavailable() : { size: 42, mtimeMs: 1 },
+      readHeadText: async (filePath) =>
+        filePath.endsWith('busy.jsonl')
+          ? unavailable()
+          : '\uFEFF{"cwd":""}\n{invalid}\n{"cwd":"/other/project"}\n{"partial"',
+    };
+    const refs = await collectRefs(discoverClaudeCodeSessions({ includeSidechains: true }, fs));
+    expect(refs.map(({ id, projectPath }) => [id, projectPath])).toEqual([
+      ['busy', '/demo/app'],
+      ['new', '/other/project'],
+    ]);
+    expect(await peekCwdFromFile('busy.jsonl', fs)).toBeUndefined();
+  });
+
+  it('follows a linked project and ignores a broken directory link', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'replaylens-links-'));
+    tempDirs.push(root);
+    const logs = path.join(root, 'logs');
+    const target = path.join(root, 'target');
+    await mkdir(logs);
+    await mkdir(target);
+    await writeFile(path.join(target, 'trace.jsonl'), '{"cwd":"/workspace/demo"}\n');
+    await symlink(target, path.join(logs, 'linked'), 'junction');
+    await symlink(path.join(root, 'missing'), path.join(logs, 'broken'), 'junction');
+    const refs = await collectRefs(discoverClaudeCodeSessions({ dir: logs }));
+    expect(refs.map((ref) => ref.id)).toEqual(['trace']);
   });
 
   it('handles missing or unreadable directories gracefully without throwing', async () => {

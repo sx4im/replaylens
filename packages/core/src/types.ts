@@ -38,6 +38,10 @@ export interface PatchHunk {
 export interface FileChangePayload {
   kind: 'edit' | 'write';
   filePath: string;
+  /** Source path when an edit moves a file to `filePath`. */
+  renamedFrom?: string;
+  /** True when the recorded edit removes the file entirely. */
+  deleted?: boolean;
   writeType?: 'create' | 'update';
   oldString?: string;
   newString?: string;
@@ -136,12 +140,18 @@ export interface SessionRef {
   parentSessionId?: string;
 }
 
-/** Per-million-token pricing entry for a single model. */
-export interface ModelPricing {
+/** USD rates for each type of token, per million tokens. */
+interface TokenRates {
   inputPerMillion: number;
   outputPerMillion: number;
   cacheReadPerMillion: number;
   cacheWritePerMillion: number;
+}
+
+/** Standard rates, with an optional second tier for long requests. */
+export interface ModelPricing extends TokenRates {
+  /** Use these rates for the whole request above this many input tokens, including cache. */
+  longContext?: TokenRates & { aboveInputTokens: number };
 }
 
 /** User-editable pricing configuration table mapping model identifiers to rates. */

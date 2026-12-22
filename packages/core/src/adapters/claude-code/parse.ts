@@ -544,9 +544,9 @@ export async function* parseClaudeCodeRecords(
 
     if (eventType === 'assistant') {
       const message = isRecord(obj['message']) ? obj['message'] : undefined;
-      const messageId = message ? asString(message['id']) : undefined;
+      const messageId = asString(message?.['id']) || undefined;
       const model = message ? asString(message['model']) : undefined;
-      const rawUsage = message ? message['usage'] : undefined;
+      let rawUsage = message?.['usage'];
       const content = message ? message['content'] : undefined;
       const isApiErrorMsg = obj['isApiErrorMessage'] === true;
       const thinkingDurationMs = asNumber(obj['thinkingDurationMs']) ?? null;
@@ -583,12 +583,15 @@ export async function* parseClaudeCodeRecords(
         const block = content[blockIdx];
         if (!isRecord(block)) continue;
         const blockType = asString(block['type']);
+        if (blockType !== 'thinking' && blockType !== 'text' && blockType !== 'tool_use') continue;
         const stepId = content.length === 1 ? uuid : `${uuid}#${blockIdx}`;
+        // The record owns one usage total even when it has no cross-record message ID.
+        const { usage, costUsd } = claimUsage(messageId, rawUsage, model);
+        rawUsage = undefined;
 
         if (blockType === 'thinking') {
           yield* flushAllPending();
           const thinkingText = asString(block['thinking']) ?? '';
-          const { usage, costUsd } = claimUsage(messageId, rawUsage, model);
           yield assignIndex({
             id: stepId,
             index: 0,
@@ -610,7 +613,6 @@ export async function* parseClaudeCodeRecords(
         } else if (blockType === 'text') {
           yield* flushAllPending();
           const text = asString(block['text']) ?? '';
-          const { usage, costUsd } = claimUsage(messageId, rawUsage, model);
           yield assignIndex({
             id: stepId,
             index: 0,
@@ -629,12 +631,11 @@ export async function* parseClaudeCodeRecords(
             raw: obj,
             byteOffset: rec.byteOffset,
           });
-        } else if (blockType === 'tool_use') {
+        } else {
           const toolName = asString(block['name']) ?? 'tool';
           const toolUseId = asString(block['id']) ?? `${stepId}-tool`;
           const inputObj = isRecord(block['input']) ? block['input'] : {};
           const kind = classifyTool(toolName);
-          const { usage, costUsd } = claimUsage(messageId, rawUsage, model);
 
           const filePath =
             kind === 'file_read' || kind === 'file_edit' || kind === 'file_write'

@@ -46,7 +46,11 @@ export function summarizeSession(
     if (fallbackTitle === undefined && step.kind === 'user_message') {
       const candidate = (step.text ?? step.summary).replace(/\s+/g, ' ').trim();
       if (candidate.length > 0 && candidate !== 'User message') {
-        fallbackTitle = candidate.length > 72 ? `${candidate.slice(0, 71)}…` : candidate;
+        // Avoid cutting a surrogate pair when reserving the last character for the ellipsis.
+        fallbackTitle =
+          candidate.length > 72
+            ? `${candidate.slice(0, 71).replace(/[\uD800-\uDBFF]$/, '')}…`
+            : candidate;
       }
     }
     if (step.kind === 'unknown') {

@@ -24,6 +24,31 @@ async function parseFixture(name: string, maxPendingToolCalls?: number): Promise
 }
 
 describe('parseClaudeCodeRecords', () => {
+  it('charges each assistant record once across blocks when message IDs are absent', async () => {
+    async function* chunks(): AsyncGenerator<string> {
+      for (const input_tokens of [100, 200]) {
+        yield (
+          JSON.stringify({
+            type: 'assistant',
+            message: {
+              usage: { input_tokens },
+              content: [
+                { type: 'thinking', thinking: 'Plan' },
+                { type: 'text', text: 'Check' },
+                { type: 'tool_use', name: 'Bash', input: { command: 'echo ok' } },
+              ],
+            },
+          }) + '\n'
+        );
+      }
+    }
+    const tokens: (number | null)[] = [];
+    for await (const step of parseClaudeCodeRecords(readJsonlStream(chunks()))) {
+      tokens.push(step.usage?.inputTokens ?? null);
+    }
+    expect(tokens).toEqual([100, null, null, 200, null, null]);
+  });
+
   it('still pairs a tool result when the pending limit is zero', async () => {
     const steps = await parseFixture('small-session.jsonl', 0);
     expect(steps.find((s) => s.kind === 'file_read')?.resultByteOffset).toBeDefined();

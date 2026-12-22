@@ -755,17 +755,17 @@ export async function* parseCodexRecords(
           fileChange,
         };
       } else if (op.kind === 'update') {
-        const targetPath = resolveCodexFilePath(op.moveTo ?? op.filePath, currentCwd);
+        const sourcePath = resolveCodexFilePath(op.filePath, currentCwd);
+        const targetPath = op.moveTo ? resolveCodexFilePath(op.moveTo, currentCwd) : sourcePath;
         const fileChange: FileChangePayload = {
           kind: 'edit',
           filePath: targetPath,
+          ...(sourcePath !== targetPath ? { renamedFrom: sourcePath } : {}),
           oldString: op.oldString,
           newString: op.newString,
           structuredPatch: op.hunks.length > 0 ? op.hunks : undefined,
         };
-        const summary = op.moveTo
-          ? `Edit ${resolveCodexFilePath(op.filePath, currentCwd)} -> ${targetPath}`
-          : `Edit ${targetPath}`;
+        const summary = op.moveTo ? `Edit ${sourcePath} -> ${targetPath}` : `Edit ${targetPath}`;
         step = {
           ...baseStep,
           kind: 'file_edit',
@@ -780,6 +780,7 @@ export async function* parseCodexRecords(
           kind: 'file_edit',
           summary: `Delete ${resolvedPath}`,
           filePath: resolvedPath,
+          fileChange: { kind: 'edit', filePath: resolvedPath, deleted: true },
         };
       }
 

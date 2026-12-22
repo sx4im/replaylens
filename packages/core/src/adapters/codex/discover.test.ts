@@ -119,6 +119,31 @@ describe('discoverCodexSessions', () => {
     }
   });
 
+  it('reads large first-line metadata without losing sidechain identity', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-codex-long-head-'));
+    tempDirs.push(dir);
+    const file = path.join(dir, 'rollout.jsonl');
+    const meta = {
+      type: 'session_meta',
+      payload: {
+        id: 'large-child',
+        base_instructions: { text: 'α'.repeat(50_000) },
+        cwd: '/workspace/test',
+        source: { subagent: { thread_spawn: { parent_thread_id: 'parent' } } },
+      },
+    };
+    await writeFile(file, JSON.stringify(meta) + '\n{}\n');
+    expect(await peekCodexCwdFromFile(file)).toBe('/workspace/test');
+    expect(await collectRefs(discoverCodexSessions({ dir }))).toEqual([]);
+    const included = await collectRefs(discoverCodexSessions({ dir, includeSidechains: true }));
+    expect(included).toHaveLength(1);
+    expect(included[0]).toMatchObject({
+      id: 'large-child',
+      parentSessionId: 'parent',
+      isSidechain: true,
+    });
+  });
+
   it('discovers nested YYYY/MM/DD/rollout-*.jsonl trees and filters subagent sidechains by default', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'replaylens-codex-nested-'));
     tempDirs.push(root);

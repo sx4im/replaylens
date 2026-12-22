@@ -1,40 +1,55 @@
 import { normalizeFilePath } from '../adapters/claude-code/paths.js';
 import type { ShellFsOp } from './reconstruct.js';
 
-function tokenizeShellSegment(segment: string): string[] {
-  const tokens: string[] = [];
+function* tokenizeShellCommands(command: string): Generator<string[]> {
+  let tokens: string[] = [];
   let current = '';
   let quote: '"' | "'" | null = null;
 
-  for (let i = 0; i < segment.length; i += 1) {
-    const ch = segment[i] ?? '';
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i] ?? '';
+    const next = command[i + 1] ?? '';
     if (quote) {
       if (ch === quote) {
         quote = null;
-      } else if (ch === '\\' && quote === '"' && i + 1 < segment.length) {
+      } else if (ch === '\\' && quote === '"' && /["\\$`]/.test(next)) {
         i += 1;
-        current += segment[i] ?? '';
+        current += next;
       } else {
         current += ch;
       }
       continue;
     }
 
-    if (ch === '"' || ch === "'") {
+    // A here-document contains arbitrary data. Stop before interpreting its body.
+    if (ch === '<' && next === '<') return;
+    const separator = ch === ';' || ch === '\n' || ((ch === '&' || ch === '|') && next === ch);
+    if (ch === '\\' && /[\s"'\\;&|#]/.test(next)) {
+      i += 1;
+      if (next !== '\n') current += next;
+    } else if (ch === '"' || ch === "'") {
       quote = ch;
-    } else if (/\s/.test(ch)) {
+    } else if (ch === '#' && current.length === 0) {
+      const newline = command.indexOf('\n', i);
+      if (newline === -1) break;
+      i = newline - 1;
+    } else if (separator || /\s/.test(ch)) {
       if (current.length > 0) {
         tokens.push(current);
         current = '';
+      }
+      if (separator) {
+        if (ch === '&' || ch === '|') i += 1;
+        if (tokens.length > 0) yield tokens;
+        tokens = [];
       }
     } else {
       current += ch;
     }
   }
-  if (current.length > 0) {
-    tokens.push(current);
-  }
-  return tokens;
+  if (quote) return;
+  if (current.length > 0) tokens.push(current);
+  if (tokens.length > 0) yield tokens;
 }
 
 function resolveAgainstKnown(raw: string, knownPaths: ReadonlySet<string>): string {
@@ -60,15 +75,13 @@ export function extractShellFsOps(
   knownPaths: ReadonlySet<string> = new Set(),
 ): ShellFsOp[] {
   const ops: ShellFsOp[] = [];
-  const segments = command.split(/(?:&&|\|\||;)/);
-
-  for (const rawSeg of segments) {
-    const tokens = tokenizeShellSegment(rawSeg.trim());
+  for (const tokens of tokenizeShellCommands(command)) {
     if (tokens.length < 2) continue;
 
     let cmd = tokens[0];
     let argStart = 1;
-    if (cmd === 'git' && (tokens[1] === 'mv' || tokens[1] === 'rm')) {
+    const git = cmd === 'git' && (tokens[1] === 'mv' || tokens[1] === 'rm');
+    if (git) {
       cmd = tokens[1];
       argStart = 2;
     }
@@ -86,6 +99,10 @@ export function extractShellFsOps(
         continue;
       }
       if (!afterDoubleDash && tok.startsWith('-')) {
+        if (git && (tok === '--cached' || tok === '--dry-run' || tok === '-n')) {
+          positional.length = 0;
+          break;
+        }
         continue;
       }
       positional.push(tok);

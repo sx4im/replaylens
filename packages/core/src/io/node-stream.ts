@@ -21,6 +21,7 @@ export async function* openFileByteStream(
 
 /**
  * Reads a single JSONL line starting at an exact UTF-8 byte offset.
+ * Strip the optional UTF-8 BOM at offset zero to match the streaming reader.
  * Used by the local server to hydrate full raw step payloads on demand without
  * keeping large session files in memory.
  */
@@ -28,6 +29,23 @@ export async function readLineAtByteOffset(
   filePath: string,
   byteOffset: number,
   maxBytes = 16 * 1024 * 1024,
+): Promise<string | null> {
+  return readRecordBytes(filePath, byteOffset, maxBytes, 'line');
+}
+
+/**
+ * Reads a 64 KiB sample for format detection. Extend the sample only when the
+ * first record spans multiple chunks, up to the byte limit (1 MiB by default).
+ */
+export async function readSessionHead(filePath: string, maxBytes = 1024 * 1024): Promise<string> {
+  return (await readRecordBytes(filePath, 0, maxBytes, 'head')) ?? '';
+}
+
+async function readRecordBytes(
+  filePath: string,
+  byteOffset: number,
+  maxBytes: number,
+  mode: 'line' | 'head',
 ): Promise<string | null> {
   const handle = await open(filePath, 'r');
   try {
@@ -45,7 +63,7 @@ export async function readLineAtByteOffset(
       const slice = buf.subarray(0, bytesRead);
       const nlIdx = slice.indexOf(0x0a);
       if (nlIdx !== -1) {
-        chunks.push(slice.subarray(0, nlIdx));
+        chunks.push(mode === 'line' ? slice.subarray(0, nlIdx) : slice);
         break;
       }
       chunks.push(slice);
@@ -56,12 +74,13 @@ export async function readLineAtByteOffset(
     if (chunks.length === 0) {
       return null;
     }
-    const combined = Buffer.concat(chunks);
+    const combined = chunks.length === 1 && chunks[0] ? chunks[0] : Buffer.concat(chunks);
     const trimmed =
       combined.length > 0 && combined[combined.length - 1] === 0x0d
         ? combined.subarray(0, combined.length - 1)
         : combined;
-    return trimmed.toString('utf8');
+    const text = trimmed.toString('utf8');
+    return byteOffset === 0 && text.startsWith('\uFEFF') ? text.slice(1) : text;
   } finally {
     await handle.close();
   }

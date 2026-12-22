@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readJsonlStream } from '../jsonl/reader.js';
-import { openFileByteStream, readLineAtByteOffset } from './node-stream.js';
+import { openFileByteStream, readLineAtByteOffset, readSessionHead } from './node-stream.js';
 
 describe('node-stream helpers', () => {
   const tempDirs: string[] = [];
@@ -14,11 +14,24 @@ describe('node-stream helpers', () => {
     }
   });
 
+  it('bounds metadata sampling and stops after the first chunk containing a newline', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-head-'));
+    tempDirs.push(dir);
+    const file = path.join(dir, 'sample.jsonl');
+    await writeFile(file, '');
+    expect(await readSessionHead(file)).toBe('');
+    await writeFile(file, 'first\n' + 'x'.repeat(200_000));
+    expect(await readSessionHead(file)).toHaveLength(64 * 1024);
+    expect(await readSessionHead(file, 3)).toBe('fir');
+    await writeFile(file, 'x'.repeat(1_200_000));
+    expect(await readSessionHead(file)).toHaveLength(1024 * 1024);
+  });
+
   it('streams a local file and reads lines back by exact byte offset', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-stream-'));
     tempDirs.push(dir);
     const file = path.join(dir, 'sample.jsonl');
-    const content = '{"first":"αβγ"}\r\n{"second":42}\n{"third":true}';
+    const content = '\uFEFF{"first":"αβγ"}\r\n{"second":42}\n{"third":true}';
     await writeFile(file, content, 'utf8');
 
     const records = [];

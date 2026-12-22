@@ -116,7 +116,7 @@ function applyEditToContent(
     if (base.includes(oldString)) {
       const updated = replaceAll
         ? base.split(oldString).join(newString)
-        : base.replace(oldString, newString);
+        : base.replace(oldString, () => newString);
       return { ok: true, content: updated };
     }
   }
@@ -196,7 +196,7 @@ export function buildFileTimeline(
   const mutations: FileMutationSummary[] = [];
 
   for (const step of steps) {
-    if (step.isError) {
+    if (step.isError || (step.kind === 'shell' && (step.exitCode ?? 0) !== 0)) {
       continue;
     }
 
@@ -222,8 +222,8 @@ export function buildFileTimeline(
 
       const isFullRead =
         fr?.content !== undefined &&
-        (fr.totalLines === undefined ||
-          ((fr.startLine ?? 1) === 1 && (fr.numLines ?? fr.totalLines) >= fr.totalLines));
+        (fr.startLine ?? 1) === 1 &&
+        (fr.totalLines === undefined || (fr.numLines ?? fr.totalLines) >= fr.totalLines);
 
       if (isFullRead && fr?.content !== undefined) {
         const history = getOrCreateHistory(byPath, normPath);
@@ -298,8 +298,18 @@ export function buildFileTimeline(
       continue;
     }
 
-    if (step.kind === 'file_edit' && step.fileChange) {
-      const change = step.fileChange;
+    const change = step.kind === 'file_edit' ? step.fileChange : undefined;
+    let operations: ShellFsOp[] | undefined;
+    if (step.kind === 'shell' && step.command) {
+      const extractor = opts.extractShellOps ?? extractShellFsOps;
+      operations = extractor(step.command, new Set(byPath.keys()));
+    } else if (change?.deleted) {
+      operations = [{ kind: 'delete', sourcePath: change.filePath }];
+    } else if (change?.renamedFrom) {
+      operations = [
+        { kind: 'rename', sourcePath: change.renamedFrom, targetPath: change.filePath },
+      ];
+    } else if (change) {
       const normPath = normalizeFilePath(change.filePath || step.filePath || '');
       if (!normPath) continue;
       const history = getOrCreateHistory(byPath, normPath);
@@ -385,26 +395,23 @@ export function buildFileTimeline(
       continue;
     }
 
-    if (step.kind === 'shell' && step.command) {
-      const extractor = opts.extractShellOps ?? extractShellFsOps;
-      const knownPaths = new Set(byPath.keys());
-      const shellOps = extractor(step.command, knownPaths);
-      for (const op of shellOps) {
+    if (operations) {
+      for (const op of operations) {
         if (op.kind === 'delete') {
           const normSrc = normalizeFilePath(op.sourcePath);
           const history = getOrCreateHistory(byPath, normSrc);
-          const prev = latestKnownContent(history) ?? null;
+          const prev = latestKnownContent(history);
+          const partial = prev === undefined && !history.isBinary;
           history.entries.push({
             stepIndex: step.index,
             stepId: step.id,
             kind: 'delete',
             content: null,
-            previousContent: prev,
-            partial: prev === null && history.baseContent === undefined,
-            partialReason:
-              prev === null && history.baseContent === undefined
-                ? 'Deleted file content was not observed before removal.'
-                : undefined,
+            previousContent: prev ?? null,
+            partial,
+            partialReason: partial
+              ? 'Deleted file content was not observed before removal.'
+              : undefined,
             isBinary: history.isBinary,
           });
           mutations.push({
@@ -413,6 +420,7 @@ export function buildFileTimeline(
             filePath: normSrc,
             kind: 'delete',
             summary: step.summary,
+            partial,
           });
         } else if (op.kind === 'rename' && op.targetPath) {
           const normSrc = normalizeFilePath(op.sourcePath);
@@ -435,17 +443,26 @@ export function buildFileTimeline(
             dstHistory.baseContent = null;
           }
           dstHistory.isBinary = dstHistory.isBinary || srcHistory.isBinary;
+          const recordedPatch = change && synthesizeRecordedPatch(change);
+          const applied =
+            change && recordedPatch && typeof carried === 'string'
+              ? applyEditToContent(carried, change)
+              : undefined;
+          const partial =
+            !dstHistory.isBinary && (typeof carried !== 'string' || applied?.ok === false);
           dstHistory.entries.push({
             stepIndex: step.index,
             stepId: step.id,
             kind: 'rename',
-            content: typeof carried === 'string' ? carried : null,
-            previousContent: null,
-            partial: carried === undefined && !dstHistory.isBinary,
-            partialReason:
-              carried === undefined && !dstHistory.isBinary
-                ? `Renamed from ${normSrc}, whose content was not recorded.`
-                : undefined,
+            content: applied?.ok ? applied.content : partial ? null : (carried ?? null),
+            previousContent: recordedPatch ? (carried ?? null) : null,
+            recordedPatch,
+            partial,
+            partialReason: partial
+              ? applied?.ok === false
+                ? 'Recorded edit did not match the file before it was renamed.'
+                : `Renamed from ${normSrc}, whose content was not recorded.`
+              : undefined,
             isBinary: dstHistory.isBinary,
             binaryByteSize: srcHistory.binaryByteSize,
             renamedFrom: normSrc,
@@ -457,6 +474,7 @@ export function buildFileTimeline(
             filePath: normDst,
             kind: 'rename',
             summary: step.summary,
+            partial,
           });
         }
       }

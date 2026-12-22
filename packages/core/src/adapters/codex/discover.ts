@@ -1,5 +1,6 @@
-import { open, readdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { readSessionHead } from '../../io/node-stream.js';
 import type { DiscoverOptions, SessionRef } from '../../types.js';
 import { normalizeFilePath, projectNameFromPath } from '../claude-code/paths.js';
 import { defaultCodexSessionsDir, extractCodexSessionIdFromFilename } from './paths.js';
@@ -28,7 +29,7 @@ export interface CodexHeadMetadata {
   parentSessionId?: string;
 }
 
-const HEAD_PEEK_BYTES = 64 * 1024;
+const HEAD_PEEK_BYTES = 1024 * 1024;
 const MAX_DISCOVERY_DEPTH = 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -71,16 +72,7 @@ export const nodeCodexDiscoveryFsOps: CodexDiscoveryFsOps = {
     const info = await stat(filePath);
     return { size: info.size, mtimeMs: info.mtimeMs };
   },
-  readHeadText: async (filePath: string, maxBytes: number): Promise<string> => {
-    const handle = await open(filePath, 'r');
-    try {
-      const buf = Buffer.allocUnsafe(maxBytes);
-      const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
-      return buf.subarray(0, bytesRead).toString('utf8');
-    } finally {
-      await handle.close();
-    }
-  },
+  readHeadText: readSessionHead,
   joinPath: (...segments: string[]) => path.join(...segments),
 };
 

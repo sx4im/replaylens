@@ -18,10 +18,7 @@ function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-function validateModelPricing(modelKey: string, raw: unknown): ModelPricing {
-  if (!isRecord(raw)) {
-    throw new PricingConfigError(`Pricing entry for "${modelKey}" must be an object.`);
-  }
+function validateRates(modelKey: string, raw: Record<string, unknown>): ModelPricing {
   const fields = [
     'inputPerMillion',
     'outputPerMillion',
@@ -45,6 +42,27 @@ function validateModelPricing(modelKey: string, raw: unknown): ModelPricing {
   };
 }
 
+function validateModelPricing(modelKey: string, raw: unknown): ModelPricing {
+  if (!isRecord(raw)) {
+    throw new PricingConfigError(`Pricing entry for "${modelKey}" must be an object.`);
+  }
+  const rates = validateRates(modelKey, raw);
+  const tier = raw['longContext'];
+  if (tier !== undefined) {
+    const threshold = isRecord(tier) ? tier['aboveInputTokens'] : undefined;
+    if (!isRecord(tier) || !isNonNegativeNumber(threshold) || !Number.isSafeInteger(threshold)) {
+      throw new PricingConfigError(
+        `Expected a non-negative integer for "${modelKey}.longContext.aboveInputTokens".`,
+      );
+    }
+    rates.longContext = {
+      aboveInputTokens: threshold,
+      ...validateRates(`${modelKey}.longContext`, tier),
+    };
+  }
+  return rates;
+}
+
 /**
  * Parses and validates a pricing JSON string.
  * Throws {@link PricingConfigError} on malformed JSON or invalid rates.
@@ -52,7 +70,7 @@ function validateModelPricing(modelKey: string, raw: unknown): ModelPricing {
 export function parsePricingTable(jsonText: string): PricingTable {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(jsonText);
+    parsed = JSON.parse(jsonText.replace(/^\uFEFF/, ''));
   } catch (err: unknown) {
     throw new PricingConfigError(
       `Invalid pricing JSON: ${err instanceof Error ? err.message : String(err)}`,
@@ -69,10 +87,9 @@ export function parsePricingTable(jsonText: string): PricingTable {
     throw new PricingConfigError('Pricing config "models" must be an object.');
   }
 
-  const models: Record<string, ModelPricing> = {};
-  for (const [key, val] of Object.entries(parsed['models'])) {
-    models[key] = validateModelPricing(key, val);
-  }
+  const models = Object.fromEntries(
+    Object.entries(parsed['models']).map(([key, val]) => [key, validateModelPricing(key, val)]),
+  );
 
   return {
     currency: 'USD',
@@ -87,11 +104,7 @@ const DEFAULT_PRICING_TABLE: PricingTable = parsePricingTable(JSON.stringify(def
  * Returns a fresh copy of the built-in default pricing table loaded from `pricing.json`.
  */
 export function getDefaultPricingTable(): PricingTable {
-  return {
-    currency: DEFAULT_PRICING_TABLE.currency,
-    updatedAt: DEFAULT_PRICING_TABLE.updatedAt,
-    models: { ...DEFAULT_PRICING_TABLE.models },
-  };
+  return structuredClone(DEFAULT_PRICING_TABLE);
 }
 
 /**
@@ -132,9 +145,9 @@ function normalizeModelName(model: string): string {
 }
 
 /**
- * Resolves pricing for a model string using exact match first, then longest
- * hyphen-delimited prefix match (so dated snapshots like `claude-sonnet-4-20250514`
- * match `claude-sonnet-4`). Returns `null` if the model is unknown.
+ * Resolves exact model IDs, dated snapshots and provider version suffixes.
+ * Custom model families also support a longest hyphen-delimited prefix match.
+ * Returns `null` for an unrecognized model or built-in variant.
  */
 export function resolveModelPricing(
   model: string | undefined,
@@ -144,21 +157,25 @@ export function resolveModelPricing(
     return null;
   }
 
-  const exact = table.models[model];
-  if (exact) {
-    return exact;
+  if (Object.hasOwn(table.models, model)) {
+    return table.models[model] ?? null;
   }
 
   const normalized = normalizeModelName(model);
-  const normalizedExact = table.models[normalized];
-  if (normalizedExact) {
-    return normalizedExact;
+  if (Object.hasOwn(table.models, normalized)) {
+    return table.models[normalized] ?? null;
   }
 
-  // Longest prefix match on hyphen boundary so claude-sonnet-4-5-* prefers
-  // claude-sonnet-4-5 over claude-sonnet-4.
+  // Don't bill a new model variant at an older base model's rate.
+  const snapshot = normalized.replace(
+    /-(?:(?:\d{8}|\d{4}-\d{2}-\d{2})(?:-v\d+:\d+)?|v\d+:\d+)$/,
+    '',
+  );
+  if (Object.hasOwn(table.models, snapshot)) return table.models[snapshot] ?? null;
+
   let bestKey: string | null = null;
   for (const key of Object.keys(table.models)) {
+    if (Object.hasOwn(DEFAULT_PRICING_TABLE.models, key)) continue;
     if (normalized.startsWith(`${key}-`) && (bestKey === null || key.length > bestKey.length)) {
       bestKey = key;
     }
@@ -178,10 +195,13 @@ export function calculateStepCost(
   model: string | undefined,
   table: PricingTable = DEFAULT_PRICING_TABLE,
 ): number | null {
-  const pricing = resolveModelPricing(model, table);
-  if (!pricing) {
+  const base = resolveModelPricing(model, table);
+  if (!base) {
     return null;
   }
+  const input = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+  const pricing =
+    base.longContext && input > base.longContext.aboveInputTokens ? base.longContext : base;
 
   const total =
     (usage.inputTokens * pricing.inputPerMillion +

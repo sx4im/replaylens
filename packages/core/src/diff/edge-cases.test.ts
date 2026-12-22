@@ -20,6 +20,46 @@ function makeStep(partial: Partial<Step> & { index: number; kind: Step['kind'] }
 }
 
 describe('diff reconstruction edge cases: rename, delete, binary, huge files (T-042)', () => {
+  it('uses recorded replacement text literally, including JavaScript dollar sequences', () => {
+    const replacement = "price $$5 $& $` $'";
+    const timeline = buildFileTimeline([
+      makeStep({
+        index: 0,
+        kind: 'file_edit',
+        fileChange: {
+          kind: 'edit',
+          filePath: 'app.ts',
+          originalFile: 'a old b old',
+          oldString: 'old',
+          newString: replacement,
+        },
+      }),
+    ]);
+    expect(getFileStateAtStep(timeline, 'app.ts', 0).content).toBe(`a ${replacement} b old`);
+  });
+
+  it('treats quoted or escaped shell separators as text', () => {
+    expect(extractShellFsOps('echo "logs; rm src/real.ts; done"')).toEqual([]);
+    expect(extractShellFsOps("printf 'build && git mv a b || rm c'")).toEqual([]);
+    expect(extractShellFsOps('mv "a;b" "c&&d" && rm e\\;f')).toEqual([
+      { kind: 'rename', sourcePath: 'a;b', targetPath: 'c&&d' },
+      { kind: 'delete', sourcePath: 'e;f' },
+    ]);
+    expect(extractShellFsOps('rm "unterminated')).toEqual([]);
+    expect(extractShellFsOps("cat <<'EOF'\nrm example.txt\nEOF")).toEqual([]);
+    expect(extractShellFsOps('echo ok # ; rm ignored.ts\nrm "C:\\Users\\Me\\a.ts"')).toEqual([
+      { kind: 'delete', sourcePath: 'C:/Users/Me/a.ts' },
+    ]);
+    expect(extractShellFsOps('git rm --cached keep.ts && git mv -n a.ts b.ts')).toEqual([]);
+  });
+
+  it('ignores a shell command with a known failing exit code', () => {
+    const timeline = buildFileTimeline([
+      makeStep({ index: 0, kind: 'shell', command: 'rm missing.ts', exitCode: 1 }),
+    ]);
+    expect(timeline.mutations).toEqual([]);
+  });
+
   it('parses mv, git mv (with quoted paths), rm, and git rm commands', () => {
     const known = new Set(['/repo/src/old name.ts', '/repo/src/temp.ts']);
     expect(extractShellFsOps('git mv "src/old name.ts" "src/new name.ts"', known)).toEqual([
@@ -259,6 +299,17 @@ describe('diff reconstruction edge cases: rename, delete, binary, huge files (T-
       makeStep({
         index: 0,
         kind: 'file_read',
+        filePath: '/repo/no-total.ts',
+        fileRead: {
+          filePath: '/repo/no-total.ts',
+          content: 'line 2\n',
+          startLine: 2,
+          numLines: 1,
+        },
+      }),
+      makeStep({
+        index: 1,
+        kind: 'file_read',
         filePath: '/repo/partial-only.ts',
         fileRead: {
           filePath: '/repo/partial-only.ts',
@@ -269,7 +320,7 @@ describe('diff reconstruction edge cases: rename, delete, binary, huge files (T-
         },
       }),
       makeStep({
-        index: 1,
+        index: 2,
         kind: 'file_write',
         filePath: '/repo/overwrite-unknown.ts',
         fileChange: {
@@ -283,6 +334,7 @@ describe('diff reconstruction edge cases: rename, delete, binary, huge files (T-
 
     const timeline = buildFileTimeline(steps);
     expect(timeline.files).not.toContain('/repo/partial-only.ts');
+    expect(timeline.files).not.toContain('/repo/no-total.ts');
     const mut = timeline.mutations.find((m) => m.filePath === '/repo/overwrite-unknown.ts');
     expect(mut?.kind).toBe('write');
   });

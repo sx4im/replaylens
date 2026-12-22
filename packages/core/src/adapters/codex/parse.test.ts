@@ -51,6 +51,52 @@ async function parseLines(lines: readonly string[], opts: CodexParseOptions = {}
 }
 
 describe('parseCodexRecords', () => {
+  it('replays a move with an edit and a subsequent delete, ignoring failed patches', async () => {
+    const operations = [
+      '*** Add File: x.ts\n+old',
+      '*** Update File: x.ts\n*** Move to: y.ts\n@@\n-old\n+new',
+      '*** Delete File: y.ts',
+      '*** Delete File: y.ts',
+    ];
+    const steps = await parseLines([
+      JSON.stringify({ type: 'session_meta', payload: { cwd: '/repo' } }),
+      ...operations.flatMap((operation, index) => {
+        const call_id = `patch-${index}`;
+        const input = `*** Begin Patch\n${operation}\n*** End Patch`;
+        const output = index === 2 ? 'apply_patch verification failed' : 'Success.';
+        return [
+          JSON.stringify({
+            type: 'response_item',
+            payload: { type: 'custom_tool_call', name: 'apply_patch', call_id, input },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            payload: { type: 'custom_tool_call_output', call_id, output },
+          }),
+        ];
+      }),
+    ]);
+    const timeline = buildFileTimeline(steps);
+    expect(timeline.mutations.map((m) => [m.stepIndex, m.kind])).toEqual([
+      [0, 'create'],
+      [1, 'rename'],
+      [3, 'delete'],
+    ]);
+    expect(getFileStateAtStep(timeline, '/repo/x.ts', 1).status).toBe('deleted');
+    expect(getFileStateAtStep(timeline, '/repo/y.ts', 2)).toMatchObject({
+      status: 'renamed',
+      renamedFrom: '/repo/x.ts',
+      partial: false,
+      content: 'new',
+      diffVsPrevious: { additions: 1, deletions: 1 },
+    });
+    expect(getFileStateAtStep(timeline, '/repo/y.ts', 3)).toMatchObject({
+      status: 'deleted',
+      content: null,
+      diffVsPrevious: { deletions: 1 },
+    });
+  });
+
   it('keeps tool results paired through Codex metadata and counts usage once', async () => {
     const usage = { input_tokens: 12, cached_input_tokens: 2, output_tokens: 3 };
     const steps = await parseLines(
@@ -280,6 +326,21 @@ describe('parseCodexRecords', () => {
     expect(deletedStep).toMatchObject({
       kind: 'file_edit',
       summary: 'Delete /workspace/parser-lab/src/dead.ts',
+    });
+    const history = buildFileTimeline(steps);
+    expect(
+      getFileStateAtStep(history, '/workspace/parser-lab/src/new.ts', steps.length - 1),
+    ).toMatchObject({
+      status: 'renamed',
+      renamedFrom: '/workspace/parser-lab/src/old.ts',
+      partial: true,
+      recordedPatch: movedStep?.fileChange?.structuredPatch,
+    });
+    expect(
+      getFileStateAtStep(history, '/workspace/parser-lab/src/dead.ts', steps.length - 1),
+    ).toMatchObject({
+      status: 'deleted',
+      partial: true,
     });
 
     // MCP tool call
