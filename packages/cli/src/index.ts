@@ -50,7 +50,7 @@ export {
   type ParsedCliCommand,
   type ServeCommand,
 } from './cli.js';
-export { executeCheckCommand, type CheckReportJson } from './check-cmd.js';
+export { executeCheckCommand, type CheckReportJson, type CheckSummaryJson } from './check-cmd.js';
 export { executeExportCommand } from './export-cmd.js';
 export * from './open-browser.js';
 export * from './security.js';

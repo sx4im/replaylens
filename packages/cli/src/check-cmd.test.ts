@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import type { CheckReportJson } from './check-cmd.js';
+import type { CheckReportJson, CheckSummaryJson } from './check-cmd.js';
 import { runCli } from './cli.js';
 
 const fixturesDir = path.resolve(
@@ -12,6 +12,91 @@ const fixturesDir = path.resolve(
 );
 
 describe('CLI check command (waste gate)', () => {
+  it('preserves gate decisions and aggregate usage without any transcript strings', async () => {
+    const run = async (flags: string[]) => {
+      let output = '';
+      const code = await runCli(['check', '--demo', '--summary-only', ...flags], {
+        stdout: (text) => {
+          output += text;
+        },
+        stderr: (text) => {
+          throw new Error(text);
+        },
+      });
+      return { code, data: JSON.parse(output) as CheckSummaryJson };
+    };
+    const { code, data } = await run(['--json', '--fail-on', 'warning']);
+    expect(code).toBe(2);
+    expect(data).toEqual({
+      summary: {
+        steps: 15,
+        durationMs: 65000,
+        costUsd: 0.130005,
+        hasUnknownModelCost: false,
+        tokens: { input: 23550, output: 1595, cacheRead: 110600, cacheWrite: 600, total: 136345 },
+      },
+      unknownSteps: 0,
+      findingsSummary: {
+        totalFindings: 3,
+        bySeverity: { high: 0, warning: 3, info: 0 },
+        wastedTokens: {
+          inputTokens: 12450,
+          outputTokens: 690,
+          cacheReadTokens: 41400,
+          cacheWriteTokens: 0,
+        },
+        wastedCostUsd: 0.06012,
+        hasUnknownModelCost: false,
+      },
+      byDetector: {
+        'repeated-read': 1,
+        'failing-command-retry': 1,
+        'no-progress-stretch': 0,
+        'oversized-output': 1,
+      },
+      detectorErrors: 0,
+      gate: { passed: false, matchedFindings: 3 },
+    });
+    const pass = await run([]);
+    expect(pass.code).toBe(0);
+    expect(pass.data.gate).toEqual({ passed: true, matchedFindings: 0 });
+    expect(pass.data.summary).toEqual(data.summary);
+  });
+
+  it('keeps summary errors free of paths, malformed pricing and input fragments', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-private-'));
+    const marker = 'private_marker';
+    const pricing = path.join(dir, marker + '.json');
+    try {
+      await writeFile(pricing, marker);
+      for (const flags of [
+        ['--demo', '--pricing', pricing],
+        ['--demo', '--fail-on', marker],
+        ['--' + marker],
+        [path.join(dir, marker + '.jsonl')],
+        ['-'],
+      ]) {
+        const stdout = vi.fn(),
+          stderr = vi.fn();
+        const code = await runCli(['check', '--summary-only', ...flags], {
+          stdout,
+          stderr,
+          stdin: (async function* () {
+            yield '{';
+            throw new Error(marker);
+          })(),
+        });
+        expect(code).toBe(1);
+        expect(stdout).not.toHaveBeenCalled();
+        expect(stderr).toHaveBeenCalledOnce();
+        expect(stderr.mock.calls[0]?.[0]).not.toContain(marker);
+        expect(stderr.mock.calls[0]?.[0]).not.toContain(dir);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('checks only the bundled sample with --demo even when native stores are empty', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-empty-stores-'));
     vi.stubEnv('CLAUDE_CONFIG_DIR', dir);

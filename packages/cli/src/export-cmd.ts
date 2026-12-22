@@ -13,7 +13,25 @@ export async function executeExportCommand(
   cmd: ExportCommand,
   io: Pick<CliRuntimeDeps, 'stdout' | 'stderr'>,
 ): Promise<number> {
-  if (!cmd.summaryOnly) io.stderr(`${EXPORT_PRIVACY_WARNING}\n`);
+  if (cmd.summaryOnly) {
+    try {
+      const summary = await exportSummaryHtml(cmd.session, {
+        dir: cmd.dir,
+        adapter: cmd.adapter,
+        pricingPath: cmd.pricingPath,
+        outPath: cmd.outPath,
+      });
+      io.stdout(`Exported summary only (${(summary.byteLength / 1024).toFixed(1)} KB)\n`);
+      return 0;
+    } catch {
+      io.stderr(
+        'Error: Could not export the summary. Check the source, destination and pricing options.\n',
+      );
+      return 1;
+    }
+  }
+
+  io.stderr(`${EXPORT_PRIVACY_WARNING}\n`);
 
   let ref;
   try {
@@ -48,13 +66,6 @@ export async function executeExportCommand(
   const outAbs = path.resolve(cmd.outPath);
   let result;
   try {
-    if (cmd.summaryOnly) {
-      const summary = await exportSummaryHtml(ref, { pricingTable, outPath: outAbs });
-      io.stdout(
-        `Exported summary only -> ${terminalLine(outAbs)} (${(summary.byteLength / 1024).toFixed(1)} KB)\n`,
-      );
-      return 0;
-    }
     result = await exportSessionHtml(ref, {
       pricingTable,
       redactPaths: cmd.redactPaths,

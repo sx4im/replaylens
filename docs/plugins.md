@@ -27,7 +27,9 @@ Run one command in your terminal for OpenCode, Claude Code and Codex. Use Git an
 npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
 ```
 
-The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.4.0 or later. With permission, it can run `npx --yes --ignore-scripts replaylens@0.4.0` on first use. The [pinned GitHub package](https://github.com/sx4im/replaylens/releases/download/v0.4.0/replaylens-0.4.0.tgz) is a fallback when the registry is unavailable. Both commands disable installation scripts.
+The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.4.0 or later. With permission, it can run `npx --yes --ignore-scripts replaylens@0.4.0` on first use. This command disables install scripts. The skill stops if the required version is unavailable.
+
+The skill and plugin run checks with `--summary-only`. The agent receives counts, costs and gate results without session names, paths, prompts or tool output. For individual steps and file history, open the session yourself in the local inspector.
 
 Restart the client and ask “Use ReplayLens to check the demo for token waste.” You can also select the skill directly.
 
@@ -60,7 +62,9 @@ The check exits with `0` on success, `1` on an operational error or `2` on a fin
 | `findingsSummary`    | Severity counts and deduplicated wasted tokens and cost                          |
 | `gate`               | `failOn`, `passed` and `matchedFindings`                                         |
 
-Reports can contain exact file paths and commands. Treat them as sensitive build artifacts. The HTML masking options do not apply to `check`.
+Standard reports can contain exact file paths and commands. Treat them as sensitive build artifacts. The HTML masking options do not apply to `check`.
+
+To keep transcript text out of CI logs and agent responses, run `replaylens check ./artifacts/run.jsonl --summary-only --fail-on warning`. This mode implies `--json`. It keeps `summary`, `findingsSummary`, `gate.passed` and `gate.matchedFindings`. It adds `unknownSteps`, `detectorErrors` and counts in `byDetector`. All values are numbers, booleans or null. Operational errors omit source details. Exit codes are unchanged.
 
 ## Node API
 

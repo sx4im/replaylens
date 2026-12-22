@@ -14,6 +14,10 @@ Select **Export → Export summary only** in the inspector. The static HTML page
 npx --yes --ignore-scripts replaylens@0.4.0 export ./session.jsonl --summary-only --out summary.html
 ```
 
+### Check sessions in coding agents
+
+The skill and Claude Code command now use `check --summary-only`. It reports aggregate JSON without paths, commands or evidence text. CI thresholds and exit codes are unchanged. First use can fetch a pinned npm version with install scripts disabled.
+
 ### Fixed
 
 - Project path masking covers more mixed separators, escaped JSON paths and URL-encoded names. The session header also hides the project name. Full and masked replays still contain transcript data. [Choose what to share](https://github.com/sx4im/replaylens/blob/v0.4.0/docs/export-budget.md).

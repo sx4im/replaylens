@@ -16,7 +16,7 @@ describe('CLI export command (T-060, T-061)', () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-summary-'));
     const marker = 'sensitive_marker';
     const source = path.join(dir, marker + '.jsonl');
-    const output = path.join(dir, 'summary.html');
+    const output = path.join(dir, marker + '.html');
     const record =
       JSON.stringify({
         type: 'user',
@@ -35,7 +35,7 @@ describe('CLI export command (T-060, T-061)', () => {
       expect(result.html).toContain('<dt>Unknown steps</dt><dd>1</dd>');
       const stdout: string[] = [],
         stderr: string[] = [];
-      const code = await runCli(['export', source, '--summary-only', '--out', output], {
+      const code = await runCli(['export', '--summary-only', '--out', output, '--', source], {
         stdout: (text) => stdout.push(text),
         stderr: (text) => stderr.push(text),
       });
@@ -44,6 +44,15 @@ describe('CLI export command (T-060, T-061)', () => {
       expect(stdout.join('')).not.toContain(marker);
       expect(stderr.join('')).not.toContain('contain source code');
       expect(await readFile(output, 'utf8')).toBe(result.html);
+      const failure = await runCli(['export', source, '--summary-only', '--out', source], {
+        stdout: (text) => stdout.push(text),
+        stderr: (text) => stderr.push(text),
+      });
+      expect(failure).toBe(1);
+      expect(stdout).toHaveLength(1);
+      expect(stderr).toHaveLength(1);
+      expect(stderr.join('')).not.toContain(marker);
+      expect(stderr.join('')).not.toContain(dir);
       await expect(exportSummaryHtml(source, { outPath: source })).rejects.toThrow(/session log/);
       expect(await readFile(source, 'utf8')).toBe(record);
     } finally {

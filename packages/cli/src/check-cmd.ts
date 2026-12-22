@@ -53,6 +53,44 @@ export interface CheckReportJson {
   };
 }
 
+/** Aggregate-only check output. Every leaf is a number, boolean or null. */
+export interface CheckSummaryJson {
+  summary: CheckReportJson['summary'];
+  unknownSteps: number;
+  findingsSummary: FindingsReport['summary'];
+  byDetector: Record<string, number>;
+  detectorErrors: number;
+  gate: Pick<CheckReportJson['gate'], 'passed' | 'matchedFindings'>;
+}
+
+function formatCheckMetrics(report: CheckReportJson, detectorErrors: number): string {
+  // Both summaries are computed counters. Never copy the session or finding
+  // objects, even if a new log format or detector gains additional fields.
+  const byDetector = Object.fromEntries(
+    DEFAULT_DETECTORS.map(({ id }) => [
+      id,
+      report.findings.filter((f) => f.detectorId === id).length,
+    ]),
+  );
+  const metrics: CheckSummaryJson = {
+    summary: report.summary,
+    unknownSteps: report.session.totals.unknownSteps,
+    findingsSummary: report.findingsSummary,
+    byDetector,
+    detectorErrors,
+    gate: { passed: report.gate.passed, matchedFindings: report.gate.matchedFindings },
+  };
+  // Fail closed before writing any output if a future field introduces free text.
+  return JSON.stringify(
+    metrics,
+    (_key, value: unknown) => {
+      if (typeof value === 'string') throw new Error('Unexpected text in check summary');
+      return value;
+    },
+    2,
+  );
+}
+
 function sumUsage(usage: Usage): number {
   return usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
 }
@@ -130,6 +168,22 @@ function formatTerminalSummary(report: CheckReportJson): string {
  * Returns `0` when passing, `2` when findings meet `--fail-on`, and `1` on operational errors.
  */
 export async function executeCheckCommand(
+  cmd: CheckCommand,
+  io: Pick<CliRuntimeDeps, 'stdin' | 'stdout' | 'stderr'>,
+): Promise<number> {
+  if (!cmd.summaryOnly) return runCheck(cmd, io);
+  // Filesystem, parser and pricing errors can quote untrusted input.
+  const reportError = () =>
+    io.stderr('Error: Could not summarize the session. Check the source and pricing options.\n');
+  try {
+    return await runCheck(cmd, { ...io, stderr: reportError });
+  } catch {
+    reportError();
+    return 1;
+  }
+}
+
+async function runCheck(
   cmd: CheckCommand,
   io: Pick<CliRuntimeDeps, 'stdin' | 'stdout' | 'stderr'>,
 ): Promise<number> {
@@ -231,7 +285,9 @@ export async function executeCheckCommand(
     },
   };
 
-  if (cmd.json) {
+  if (cmd.summaryOnly) {
+    io.stdout(`${formatCheckMetrics(payload, findingsReport.errors.length)}\n`);
+  } else if (cmd.json) {
     io.stdout(`${JSON.stringify(payload, null, 2)}\n`);
   } else {
     io.stdout(formatTerminalSummary(payload));

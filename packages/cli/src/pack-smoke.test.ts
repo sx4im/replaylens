@@ -135,12 +135,14 @@ describe('packed tarball npx smoke test', () => {
       expect(await readFile(path.join(repoRoot, file), 'utf8'), file).toContain(install);
     }
 
-    const archive = `https://github.com/sx4im/replaylens/releases/download/v${CORE_VERSION}/replaylens-${CORE_VERSION}.tgz`;
     for (const file of ['skills/replaylens/SKILL.md', 'commands/check.md']) {
       const instructions = await readFile(path.join(repoRoot, file), 'utf8');
-      expect(instructions, file).toContain(`--package=${archive} replaylens`);
-      expect(instructions, file).toContain(`--ignore-scripts replaylens@${CORE_VERSION}`);
-      expect(instructions, file).toContain('replaylens check --demo --json');
+      expect(instructions, file).not.toMatch(/--allow-remote|--package=|https?:\/\//);
+      expect(instructions, file).toContain(`npx --yes --ignore-scripts replaylens@${CORE_VERSION}`);
+      expect(instructions, file).toContain('replaylens check --demo --json --summary-only');
+      for (const [command] of instructions.matchAll(/replaylens (?:check|export)[^`\n]*/g)) {
+        expect(command, file).toContain('--summary-only');
+      }
     }
   });
 

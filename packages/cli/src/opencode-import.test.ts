@@ -50,6 +50,20 @@ async function check(args: string[], input?: (string | Uint8Array)[]) {
 }
 
 describe('explicit OpenCode session exports', () => {
+  it('returns identical summaries when untrusted titles, paths and prompts differ', async () => {
+    const changed = sample('private_marker');
+    changed.info.directory = '/work/private_marker';
+    const input = JSON.stringify(changed).replace(prompt.text, 'private_marker');
+    const args = ['-', '--json', '--summary-only'];
+    const result = await check(args, [input]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain('private_marker');
+    expect(result.stdout).not.toContain(changed.info.id);
+    expect(result.stderr).toBe('');
+    expect(result).toEqual(await check(args, [JSON.stringify(sample())]));
+    expect((await check(['-', '--json'], [input])).stdout).toContain('private_marker');
+  });
+
   let dir: string;
   let file: string;
 

@@ -52,6 +52,8 @@ export interface ExportCommand {
 /** Parsed check subcommand configuration. */
 export interface CheckCommand {
   command: 'check';
+  /** Emit only aggregate JSON with fixed keys and no transcript strings. */
+  summaryOnly?: boolean;
   /** Check just the bundled sample without scanning local session directories. */
   demo?: boolean;
   session?: string;
@@ -127,6 +129,7 @@ export function formatHelpText(): string {
     'Check options (CI / waste gate):',
     '      --latest             Check the most recently modified session (default when omitted)',
     '      --json               Emit structured JSON report to stdout',
+    '      --summary-only       Emit aggregate JSON without transcript text or identifiers',
     '      --fail-on <level>    Exit with code 2 if findings meet level: high | warning | info',
     '',
     'Export options:',
@@ -247,8 +250,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
     }
     return { command: 'pricing' };
   }
-  if (firstPos !== 'export' && values['summary-only']) {
-    throw new CliParseError('--summary-only is available for HTML export only.');
+  if (firstPos !== 'export' && firstPos !== 'check' && values['summary-only']) {
+    throw new CliParseError('--summary-only requires check or export.');
   }
   if (firstPos !== 'export' && (values['redact-secrets'] || values['redact-paths'])) {
     throw new CliParseError('Redaction flags are available for HTML export only.');
@@ -294,7 +297,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       command: 'check',
       ...(demo ? { demo } : {}),
       latest,
-      json: values['json'] === true,
+      json: values['json'] === true || values['summary-only'] === true,
+      ...(values['summary-only'] === true ? { summaryOnly: true } : {}),
       includeSidechains: values['include-sidechains'] === true,
     };
     if (session !== undefined) {
@@ -427,7 +431,7 @@ async function startServerWithFallback(
 
 /**
  * Runs the ReplayLens CLI with injectable I/O and command handlers.
- * Returns a POSIX process exit code (0 on success, 1 on error).
+ * Returns 0 on success, 1 on error or 2 when findings reach a check threshold.
  */
 export async function runCli(
   argv: readonly string[],
@@ -438,6 +442,10 @@ export async function runCli(
   try {
     cmd = parseCliArgs(argv);
   } catch (err: unknown) {
+    if (argv.some((arg) => arg === '--summary-only' || arg.startsWith('--summary-only='))) {
+      io.stderr('Error: Invalid summary options. See replaylens --help.\n');
+      return 1;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     io.stderr(`Error: ${terminalLine(msg)}\n`);
     return 1;

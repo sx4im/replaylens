@@ -136,13 +136,17 @@ describe('parseCliArgs', () => {
     expect(formatHelpText()).toContain('--redact-secrets');
   });
 
-  it('only accepts --summary-only on the export command', () => {
+  it('accepts --summary-only on export and check without opening an inspector', () => {
     expect(
       parseCliArgs(['export', 'sample', '--out', 'summary.html', '--summary-only']),
     ).toMatchObject({
       summaryOnly: true,
     });
-    expect(() => parseCliArgs(['check', '--summary-only'])).toThrow(CliParseError);
+    expect(parseCliArgs(['check', '--summary-only'])).toMatchObject({
+      command: 'check',
+      summaryOnly: true,
+      json: true,
+    });
     expect(() => parseCliArgs(['--summary-only'])).toThrow(CliParseError);
     expect(formatHelpText()).toContain('--summary-only');
   });

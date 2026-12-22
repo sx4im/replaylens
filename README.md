@@ -25,7 +25,7 @@ Run this once in a terminal to add the ReplayLens skill to all three agents for 
 npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
 ```
 
-Reopen your agent and ask **“Use ReplayLens to check the demo for token waste.”** The skill can fetch the CLI on first use. No separate plugin install is required. The agent can see check results. [Agent-specific commands and project-only setup](docs/plugins.md#install-the-skill).
+Reopen your agent and ask **“Use ReplayLens to check the demo for token waste.”** The skill can fetch the CLI on first use. No separate plugin install is required. The skill uses summary mode, so the agent receives counts and costs without transcript text. [Agent-specific commands and project-only setup](docs/plugins.md#install-the-skill).
 
 ## Try the demo
 
@@ -43,13 +43,13 @@ Open **Fix invoice discount edge case** and press `3`. The agent read the same f
 
 ## Install
 
-With Node.js 20 or later, run the pinned v0.4.0 CLI from GitHub in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
+With Node.js 20 or later, run the pinned v0.4.0 CLI from npm in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
 
 ```bash
-npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.4.0/replaylens-0.4.0.tgz replaylens --demo
+npx --yes --ignore-scripts replaylens@0.4.0 --demo
 ```
 
-For repeated use, install the latest npm release. Check the installed version before working with real logs. Use 0.4.0 or later for summary-only exports.
+For repeated use, install the latest npm release. Check the installed version before working with real logs. Use 0.4.0 or later for summary-only checks and exports.
 
 ```bash
 npm install -g replaylens
@@ -119,6 +119,12 @@ replaylens check ./artifacts/run.jsonl --fail-on warning --json > report.json
 | `2`       | At least one finding reached the selected severity. The JSON report is still available. |
 
 `--fail-on warning` includes high and warning findings. Use `high` to block only the highest severity, or `info` for every finding. [See the report fields and GitHub Actions example](docs/plugins.md#ci-checks).
+
+For a CI log or an agent, use `--summary-only` to keep paths, commands, identifiers and other transcript text out of the report. It implies `--json` and preserves the same exit codes.
+
+```bash
+replaylens check ./artifacts/run.jsonl --summary-only --fail-on warning
+```
 
 To test the gate without a transcript on ReplayLens 0.3.0 or later, run `replaylens check --demo --fail-on warning`. The [bundled example](examples/sample-session.jsonl) has **15 steps and 3 warnings**, so this command exits with `2`.
 
@@ -197,7 +203,7 @@ await exportSessionHtml(file, {
 | `--json` · `--fail-on high\|warning\|info`         | Write a machine-readable report or set a failure threshold.                         |
 | `pricing --print` · `--pricing <file>`             | Print the built-in table or supply [custom model prices](docs/pricing.md).          |
 | `export <id-or-file> -o <file>`                    | Write standalone HTML. `--out` also works.                                          |
-| `--summary-only`                                   | Export aggregate counts and estimated costs without the transcript.                 |
+| `--summary-only`                                   | Write aggregate JSON for `check` or static HTML for `export`.                       |
 | `--redact-paths` · `--redact-secrets`              | Request each export filter independently.                                           |
 | `--max-output-bytes <n>` · `--max-export-mb <n>`   | Adjust the 16 KiB per-field limit and 5 MiB [export budget](docs/export-budget.md). |
 | `-h, --help` · `-v, --version`                     | Show usage or version.                                                              |
