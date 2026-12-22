@@ -51,6 +51,32 @@ describe('large-session export truncation policy (T-062)', () => {
     const res = truncateUtf8String('hello 😀 world', 8);
     expect(res.truncated).toBe(true);
     expect(res.text).toContain('[truncated by ReplayLens export: showing');
+    expect(truncateUtf8String('hello 😀 world', 9).text).toBe(
+      'hello \n[truncated by ReplayLens export: showing 6 of 16 bytes]',
+    );
+    expect(truncateUtf8String('😀😀', 4).text).toBe(
+      '😀\n[truncated by ReplayLens export: showing 4 of 8 bytes]',
+    );
+  });
+
+  it('includes escaping in the HTML byte budget before deciding to retain raw data', () => {
+    const { session } = buildHugeSession();
+    session.totals.steps = 1;
+    const step: Step = {
+      id: 'html',
+      index: 0,
+      kind: 'shell',
+      timestamp: null,
+      durationMs: null,
+      usage: null,
+      costUsd: null,
+      summary: 'Read markup',
+      isError: false,
+      raw: { markup: '<&>\u2028\u2029'.repeat(6500) },
+    };
+    const result = exportSessionToHtml(session, [step], undefined, { maxExportMb: 0.125 });
+    expect(result.byteLength).toBeLessThanOrEqual(128 * 1024);
+    expect(result.bundle.exportMeta.strippedRawCount).toBe(1);
   });
 
   it('keeps a synthetic >15 MB session strictly <= 5 MB with transparent markers', () => {

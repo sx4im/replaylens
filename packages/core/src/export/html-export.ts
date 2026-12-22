@@ -22,6 +22,8 @@ import {
 export interface HtmlExportOptions {
   /** Replace local project and home paths with `<PROJECT>` / `<HOME>`. Default: false. */
   redactPaths?: boolean;
+  /** Mask common credentials before truncation. Best effort, review before sharing. Default: false. */
+  redactSecrets?: boolean;
   /** Per-step text/output byte cap before truncation. Default: 16384. */
   maxOutputBytes?: number;
   /** Maximum total HTML file size in MiB. Default: 5. */
@@ -49,7 +51,7 @@ function buildFileSnapshots(steps: readonly Step[]): {
   fileSnapshots: Record<string, ExportFileSnapshot[]>;
 } {
   const timeline = buildFileTimeline(steps);
-  const fileSnapshots: Record<string, ExportFileSnapshot[]> = {};
+  const fileSnapshots: Record<string, ExportFileSnapshot[]> = Object.create(null);
 
   for (const fp of timeline.files) {
     const history = timeline.byPath.get(fp);
@@ -77,7 +79,7 @@ function buildFileSnapshots(steps: readonly Step[]): {
 
 /**
  * Generates a single self-contained offline HTML5 replay file for a session.
- * Applies optional path redaction, enforces the per-step and total size budget,
+ * Applies optional path and secret redaction, enforces the per-step and total size budget,
  * escapes embedded JSON safely against XSS, and produces zero external requests.
  */
 export function exportSessionToHtml(
@@ -92,6 +94,7 @@ export function exportSessionToHtml(
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
   const maxExportMb = options.maxExportMb ?? DEFAULT_MAX_EXPORT_MB;
   const redactPaths = options.redactPaths === true;
+  const redactSecrets = options.redactSecrets === true;
 
   let bundle: ExportBundle = {
     session: cloneForExport(session),
@@ -104,6 +107,7 @@ export function exportSessionToHtml(
       exportedAt: options.exportedAt ?? new Date().toISOString(),
       version: options.version ?? CORE_VERSION,
       redactedPaths: redactPaths,
+      ...(redactSecrets ? { redactedSecrets: true } : {}),
       maxOutputBytes,
       budgetBytes: Math.floor(maxExportMb * 1024 * 1024),
       truncatedStepsCount: 0,
@@ -112,8 +116,8 @@ export function exportSessionToHtml(
     },
   };
 
-  if (redactPaths) {
-    bundle = redactValue(bundle, session.projectPath);
+  if (redactPaths || redactSecrets) {
+    bundle = redactValue(bundle, session.projectPath, { redactPaths, redactSecrets });
   }
 
   const title = bundle.session.title ?? bundle.session.id;

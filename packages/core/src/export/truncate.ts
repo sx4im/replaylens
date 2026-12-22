@@ -2,6 +2,7 @@ import type { DiffResult } from '../diff/unified-diff.js';
 import type { ReconstructedFileState } from '../diff/reconstruct.js';
 import type { FindingsReport } from '../detectors/types.js';
 import type { Session, Step } from '../types.js';
+import { escapeJsonForHtml } from './viewer-template.js';
 
 /** Default per-step output/text cap in bytes (16 KB). */
 export const DEFAULT_MAX_OUTPUT_BYTES = 16 * 1024;
@@ -16,6 +17,8 @@ export interface ExportMetadata {
   exportedAt: string;
   version: string;
   redactedPaths: boolean;
+  /** Present and true when best-effort secret masking ran. */
+  redactedSecrets?: boolean;
   maxOutputBytes: number;
   budgetBytes: number;
   truncatedStepsCount: number;
@@ -49,6 +52,12 @@ function utf8Bytes(str: string): number {
     : new TextEncoder().encode(str).byteLength;
 }
 
+function safePrefix(text: string, end: number): string {
+  // A byte-limited slice can end between the two UTF-16 units of a code point.
+  const splitsPair = (text.codePointAt(end - 1) ?? 0) > 0xffff;
+  return text.slice(0, splitsPair ? end - 1 : end);
+}
+
 /**
  * Truncates a string to at most `maxBytes` UTF-8 bytes and appends a clear marker
  * stating how many bytes are shown out of the original length.
@@ -74,7 +83,7 @@ export function truncateUtf8String(
     }
   }
 
-  const head = text.slice(0, lo);
+  const head = safePrefix(text, lo);
   const shownBytes = utf8Bytes(head);
   const marker = `\n[truncated by ReplayLens export: showing ${shownBytes} of ${totalBytes} bytes]`;
   return { text: head + marker, truncated: true };
@@ -203,28 +212,30 @@ export function enforceExportBudget(
   // Stage 1: Per-step output/text/fileRead/fileChange truncation
   bundle.exportMeta.truncatedStepsCount = applyStepStringCap(bundle.steps, maxOutputBytes);
 
-  const measureJson = (): number => utf8Bytes(JSON.stringify(bundle));
-  if (measureJson() <= jsonBudget) {
+  const fitsBudget = (): boolean => {
+    const json = JSON.stringify(bundle);
+    // Skip expanding obviously oversized payloads. Escaped '<' alone takes six bytes.
+    return json.length <= jsonBudget && utf8Bytes(escapeJsonForHtml(json)) <= jsonBudget;
+  };
+  if (fitsBudget()) {
     return bundle;
   }
 
   // Stage 2: Strip raw JSON from non-unknown steps
   bundle.exportMeta.budgetEnforced = true;
   bundle.exportMeta.strippedRawCount = stripNonUnknownRaw(bundle.steps);
-  if (measureJson() <= jsonBudget) {
+  if (fitsBudget()) {
     return bundle;
   }
 
   // Stage 3: Progressively tighten output cap + cap diff hunks
   let cap = Math.min(maxOutputBytes, 8192);
-  while (cap >= 1024 && measureJson() > jsonBudget) {
+  while (cap >= 1024) {
     const extra = applyStepStringCap(bundle.steps, cap);
     bundle.exportMeta.truncatedStepsCount = Math.max(bundle.exportMeta.truncatedStepsCount, extra);
     capFileSnapshots(bundle, 40);
+    if (fitsBudget()) return bundle;
     cap = Math.floor(cap / 2);
-  }
-  if (measureJson() <= jsonBudget) {
-    return bundle;
   }
 
   // Stage 4: Compact step inputs and diff snapshots further for extreme sessions
@@ -234,7 +245,7 @@ export function enforceExportBudget(
       if (serialized && serialized.length > 512) {
         step.input = {
           _truncated: true,
-          preview: `${serialized.slice(0, 256)}… [truncated by ReplayLens export]`,
+          preview: `${safePrefix(serialized, 256)}… [truncated by ReplayLens export]`,
         };
       }
     }
@@ -252,7 +263,7 @@ export function enforceExportBudget(
   capFileSnapshots(bundle, 10);
 
   // Final safety valve if still above budget on ultra-massive step counts
-  if (measureJson() > jsonBudget) {
+  if (!fitsBudget()) {
     bundle.fileSnapshots = {};
     for (const step of bundle.steps) {
       if (step.output !== undefined) {

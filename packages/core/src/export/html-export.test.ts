@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { emptyUsage, type Session, type Step } from '../types.js';
 import { exportSessionToHtml } from './html-export.js';
@@ -62,6 +63,44 @@ function makeSampleSession(): { session: Session; steps: Step[] } {
 }
 
 describe('self-contained HTML export (T-060)', () => {
+  it('masks secrets across the replay before trimming without changing the input or requiring path redaction', () => {
+    const { session, steps } = makeSampleSession();
+    const step = steps[1];
+    if (!step?.fileChange) throw new Error('Missing edit fixture');
+    const token = 'ghp_' + 'x'.repeat(36);
+    session.title = `Inspect ${token}`;
+    step.command = `cat /home/devuser/proj/file && echo ${token}`;
+    step.input = { headers: ['Authorization: Bearer demo.request.only'] };
+    step.raw = { nested: [{ [token]: token }], arguments: JSON.stringify({ token }) };
+    step.output = 'x'.repeat(250) + ' ' + token;
+    step.fileChange.newString = `const key = "${token}";`;
+    const plain = exportSessionToHtml(session, steps);
+    expect(plain.html).toContain(token);
+    expect(plain.bundle.exportMeta).not.toHaveProperty('redactedSecrets');
+
+    const masked = exportSessionToHtml(session, steps, undefined, {
+      redactSecrets: true,
+      maxOutputBytes: 256,
+    });
+    expect(masked.bundle.exportMeta).toMatchObject({ redactedSecrets: true, redactedPaths: false });
+    expect(masked.html).not.toContain('ghp_');
+    expect(masked.html).not.toContain('demo.request.only');
+    expect(masked.bundle.steps[1]?.command).toBe(
+      'cat /home/devuser/proj/file && echo <REDACTED_SECRET>',
+    );
+    expect(masked.bundle.steps[1]?.raw).toMatchObject({
+      nested: [{ '<REDACTED_SECRET>': '<REDACTED_SECRET>' }],
+    });
+    expect(JSON.stringify(masked.bundle.fileSnapshots)).toContain('<REDACTED_SECRET>');
+    const both = exportSessionToHtml(session, steps, undefined, {
+      redactPaths: true,
+      redactSecrets: true,
+    });
+    expect(both.bundle.steps[1]?.command).toBe('cat <PROJECT>/file && echo <REDACTED_SECRET>');
+    expect(step.fileChange.newString).toContain(token);
+    expect(session.title).toContain(token);
+  });
+
   it('generates offline HTML with strict CSP, zero external URLs or fetch(), and XSS-safe embedded JSON', () => {
     const { session, steps } = makeSampleSession();
     const res = exportSessionToHtml(session, steps, undefined, {
@@ -69,10 +108,14 @@ describe('self-contained HTML export (T-060)', () => {
       exportedAt: '2026-11-10T12:00:00.000Z',
     });
 
-    // Strict offline CSP
-    expect(res.html).toContain(
-      `content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;"`,
-    );
+    // Only the bundled viewer script should be executable.
+    const script = /<script>([\s\S]+?)<\/script>/.exec(res.html)?.[1];
+    expect(script).toBeTruthy();
+    const hash = createHash('sha256')
+      .update(script ?? '')
+      .digest('base64');
+    expect(res.html).toContain(`default-src 'none'; script-src 'sha256-${hash}';`);
+    expect(res.html).toContain("base-uri 'none'; form-action 'none'");
 
     // Zero external resources or network calls
     expect(res.html).not.toMatch(/https?:\/\//i);
