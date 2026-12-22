@@ -1,190 +1,97 @@
-# ReplayLens Plugin, Agent Skill, CI Gate & Programmatic API
+# ReplayLens integrations
 
-ReplayLens ships as four interoperable surfaces from a single zero-dependency npm package and repository:
+ReplayLens reads Claude Code and OpenAI Codex CLI transcripts locally. Installing the package, plugin or skill requires a download. An agent running a check can see its output. Keep reports private and use the demo for a first run.
 
-1. **Claude Code Plugin** (`.claude-plugin/plugin.json` + `/replaylens:check` slash command + skill)
-2. **OpenAI Codex CLI & Agent Skill** (`skills/replaylens/SKILL.md`)
-3. **CI / Senior-Dev Waste Gate CLI** (`replaylens check`)
-4. **Programmatic Node.js / TypeScript Package** (`import { ... } from 'replaylens'`)
+## Claude Code plugin
 
-ReplayLens reads transcripts locally. Installing the package or skill downloads files. An agent that runs a check can see its output, so review the results before sharing them.
-
----
-
-## 1. Claude Code Plugin
-
-This repository includes a standard Claude Code plugin manifest at `.claude-plugin/plugin.json` and a self-hosted marketplace catalog at `.claude-plugin/marketplace.json`.
-
-### Install from GitHub Marketplace
-
-Inside Claude Code (one step on Claude Code 2.1.275+):
+Inside Claude Code, [install from the GitHub marketplace](https://code.claude.com/docs/en/plugins/install).
 
 ```text
 /plugin install replaylens --marketplace sx4im/replaylens
 ```
 
-Or in two steps:
+If your client requires separate steps, use the marketplace name `replaylens`.
 
 ```text
 /plugin marketplace add sx4im/replaylens
 /plugin install replaylens@replaylens
 ```
 
-### Load Locally from a Checkout
+Run `/replaylens:check --demo` for the bundled example or `/replaylens:check --adapter codex --latest` for your latest Codex session. The plugin includes the skill below. To test a checkout, run `claude plugin validate .` and `claude --plugin-dir .` from the repository root.
+
+## Install the skill
+
+Use the [Skills CLI](https://github.com/vercel-labs/skills) with Git and Node.js 20 or later. This command installs the skill for two agents in the current project.
 
 ```bash
-claude --plugin-dir /path/to/replaylens
+npx skills add sx4im/replaylens --skill replaylens --agent codex claude-code
 ```
 
-### Validate the Plugin Manifest
+Keep only the agent names you use. Add `-g` for a user-wide install or `-y` to accept the installation prompts. A quoted `--agent '*'` selects every supported agent and can create directories for agents you have never installed. The **agent running the skill** and the **format of the log** are separate choices. For instance, Codex can inspect a Claude Code transcript.
 
-```bash
-claude plugin validate .
-```
+To install manually from a checkout, copy the `skills/replaylens` directory to `.agents/skills/replaylens` in your project or `~/.agents/skills/replaylens` in your home directory. Reopen the agent, then ask “Use ReplayLens to check the demo for token waste.”
 
-### Included Commands & Skills
+## CI checks
 
-- **`/replaylens:check [args]`** (`commands/check.md`): Read-only audit of the latest local session (or a specific `.jsonl` file / `--demo` / `--adapter codex` / `--fail-on warning`). Reports steps, tokens, cost, and waste findings without modifying any files.
-- **`replaylens` skill** (`skills/replaylens/SKILL.md`): Automatically triggered when you ask Claude Code to audit a session, investigate token waste or loops, run `replaylens check`, or export an offline HTML replay.
-
----
-
-## 2. OpenAI Codex CLI & Cross-Agent Skill
-
-`skills/replaylens/SKILL.md` follows the open Agent Skills specification and works directly in **OpenAI Codex CLI**, **Claude Code**, and other compatible coding agents.
-
-### Install the skill
-
-Run in a terminal with Node.js 20+ and Git. This [Skills CLI](https://github.com/vercel-labs/skills) command installs the skill at user scope for all supported agents. It can create directories for agents you don't use.
-
-```bash
-npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent '*'
-```
-
-To target specific agents, keep just the names you want. Use `--project` in place of `-g` for one repository.
-
-```bash
-npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent codex claude-code cursor github-copilot gemini-cli opencode windsurf
-```
-
-Reopen the agent, then ask “Use ReplayLens to check my latest Claude Code session.” The skill can run in any compatible agent. The transcript readers support Claude Code and Codex. The namespaced `/replaylens:check` command comes with the Claude Code plugin.
-
-To check a session directly without installing a skill, run `npx --yes replaylens@latest check --latest`.
-
-### Manual install for Codex CLI
-
-Copy or symlink `skills/replaylens` into your user-level or project-level skills folder:
-
-```bash
-# User-level (available in every repo)
-mkdir -p ~/.agents/skills
-cp -R /path/to/replaylens/skills/replaylens ~/.agents/skills/replaylens
-
-# Or project-level
-mkdir -p .agents/skills
-cp -R /path/to/replaylens/skills/replaylens .agents/skills/replaylens
-```
-
-Once installed, ask Codex:
-
-- _"Check my latest Codex session for token waste with ReplayLens"_
-- _"Audit `rollout-2026-12-01.jsonl` with ReplayLens and flag warning or higher findings"_
-- _"Launch the ReplayLens demo"_
-
----
-
-## 3. CI / Senior-Dev Waste Gate (`replaylens check`)
-
-Use `replaylens check` in terminal workflows, pre-merge hooks, or CI pipelines to audit agent transcripts and fail builds when token waste exceeds a severity threshold.
-
-```bash
-replaylens check [session-or-file] [options]
-```
-
-### Options
-
-| Flag                | Description                                                                       |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `[session-or-file]` | Optional session ID or path to a `.jsonl` transcript (defaults to latest session) |
-| `--latest`          | Audit the most recently modified discovered session                               |
-| `--dir <path>`      | Override the sessions discovery directory                                         |
-| `--adapter <id>`    | Filter by adapter: `all` (default), `claude-code`, or `codex`                     |
-| `--pricing <path>`  | Custom pricing JSON table                                                         |
-| `--json`            | Emit machine-readable JSON report to `stdout`                                     |
-| `--fail-on <level>` | Exit with code `2` when any finding meets or exceeds `high`, `warning`, or `info` |
-
-### Exit Codes
-
-- `0` — Audit succeeded and passed `--fail-on` (or `--fail-on` was omitted).
-- `1` — Operational error (invalid flags, unknown adapter, missing session/file, invalid pricing JSON).
-- `2` — Waste gate failed (at least one finding met or exceeded `--fail-on`).
-
-### Examples
-
-```bash
-# Audit your latest local session (Claude Code or Codex)
-npx replaylens check --latest
-
-# Audit only Codex sessions and output JSON
-npx replaylens check --adapter codex --latest --json
-
-# Gate a CI artifact transcript on high-severity waste
-npx replaylens check ./artifacts/agent-run.jsonl --fail-on high
-```
-
-### GitHub Actions Example
+Install ReplayLens as a development dependency in the project that produces the transcript. Commit its lockfile and run `npm ci` before the job step below. A direct file path makes the input reproducible even when the runner has other sessions.
 
 ```yaml
-- name: Check agent transcript for waste
-  run: npx --yes replaylens check ./agent-session.jsonl --fail-on warning --json > replaylens-report.json
+- name: Check the agent transcript
+  run: npx --offline replaylens check ./artifacts/run.jsonl --fail-on warning --json > report.json
 ```
 
----
+The check exits with `0` on success, `1` on an operational error or `2` on a finding at or above the threshold. A failed gate still writes the JSON report. An operational failure can leave the redirected file empty. Use `--fail-on high` for high severity only, `warning` for warnings and higher, or `info` for all findings. Omit the flag for reporting only.
 
-## 4. Programmatic npm Package API
+| JSON field           | What it contains                                                                 |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `version`, `session` | ReplayLens version, source metadata, model and usage totals                      |
+| `summary`            | Step count, duration, token totals, estimated USD cost and `hasUnknownModelCost` |
+| `findings`           | Detector IDs, severity, associated step IDs, evidence and estimated waste        |
+| `findingsSummary`    | Severity counts and deduplicated wasted tokens and cost                          |
+| `gate`               | `failOn`, `passed` and `matchedFindings`                                         |
 
-`replaylens` ships bundled ESM (`dist/index.js`) and self-contained TypeScript declarations (`dist/index.d.ts`) with **zero runtime dependencies**.
+Reports can contain exact file paths and commands. Treat them as sensitive build artifacts. The HTML masking options do not apply to `check`.
 
-```bash
-npm install replaylens
-```
+## Node API
 
-### Exported Functions
+Run `npm install replaylens`, then save this example as `inspect.mjs`. It expects a directory called `transcripts`. The package includes ESM and TypeScript declarations.
 
-```ts
+```js
 import {
   discoverSessions,
   inspectSession,
   analyzeSession,
   exportSessionHtml,
   createReplayLensServer,
-  type SessionRef,
-  type Finding,
-  type Step,
 } from 'replaylens';
 
-// 1. Discover sessions across all adapters (Claude Code + Codex)
-const refs: SessionRef[] = await discoverSessions({ adapter: 'all' });
+const dir = './transcripts';
+const [ref] = await discoverSessions({ dir, adapter: 'all' });
+if (!ref) throw new Error('No sessions found in ./transcripts');
 
-// 2. Inspect steps, files, kind counts, totals, and findings for one session
-const inspected = await inspectSession(refs[0]!);
-console.log(inspected.session.title, inspected.steps.length, inspected.session.totals.costUsd);
+const inspection = await inspectSession(ref, { includeRaw: true });
+console.log(inspection.session.title, inspection.steps.length, inspection.files.length);
 
-// 3. Run waste detectors with an optional severity gate
-const analysis = await analyzeSession('./trace.jsonl', { failOn: 'warning' });
-if (!analysis.passed) {
-  console.error(`${analysis.matchedFindings} findings exceeded warning threshold`);
-}
+const analysis = await analyzeSession(ref, { failOn: 'warning' });
+console.log(analysis.passed, analysis.matchedFindings);
 
-// 4. Generate a self-contained offline HTML replay (path-redacted by default)
-const exported = await exportSessionHtml(refs[0]!, {
+const replay = await exportSessionHtml(ref, {
   redactPaths: true,
+  redactSecrets: true,
   outPath: './replay.html',
 });
-console.log(`Wrote ${exported.filename} (${exported.byteLength} bytes)`);
+console.log(replay.byteLength);
 
-// 5. Embed the local-only 127.0.0.1 HTTP server programmatically
-const server = await createReplayLensServer({ port: 0, adapter: 'all' });
-console.log(`Listening at ${server.url}`);
-await server.close();
+const server = await createReplayLensServer({ port: 0, dir });
+try {
+  const response = await fetch(new URL('/api/sessions', server.url));
+  if (!response.ok) throw new Error('Could not list sessions');
+  console.log(server.url, response.status);
+} finally {
+  await server.close();
+}
 ```
+
+`inspectSession`, `analyzeSession` and `exportSessionHtml` also accept a file path or session ID. Supply `pricingPath` for a [custom JSON table](pricing.md) or `pricingTable` for an in-memory table. Raw records are omitted from normal inspections unless requested.
+
+The Node export helper defaults to `redactPaths: true` and `redactSecrets: false`. Both CLI flags are opt-in. The helper applies the masks to `html` and `bundle`. Its separate `session` and `findingsReport` properties contain original data. Omit `outPath` to generate the replay in memory. Always review [the export](export-budget.md) before sharing it.

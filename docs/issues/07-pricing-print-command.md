@@ -1,6 +1,6 @@
 # Add Model Pricing Override Helper Command
 
-**Labels:** `good first issue`, `cli`, `pricing`
+**Implemented in v0.3.0. See [pricing and overrides](../pricing.md).**
 
 ## Goal
 

@@ -1,12 +1,12 @@
 name: New agent adapter
-description: Request or contribute support for another coding agent (Codex, Cursor, Gemini CLI, etc.)
+description: Request or contribute support for another coding agent (Cursor, Gemini CLI, etc.)
 labels: ['adapter']
 body:
   - type: input
     id: agent-name
     attributes:
       label: Coding agent name
-      placeholder: 'e.g., OpenAI Codex CLI, Cursor, Gemini CLI, Aider'
+      placeholder: 'e.g., Cursor, Gemini CLI, Aider'
     validations:
       required: true
   - type: textarea

@@ -1,29 +1,42 @@
 # Releasing ReplayLens
 
-ReplayLens uses [Semantic Versioning](https://semver.org/). npm packages are published manually from a maintainer's terminal, and pushing a `v*.*.*` git tag triggers `.github/workflows/release.yml` to run verification and create the GitHub Release automatically (no `NPM_TOKEN` required).
+Use [Semantic Versioning](https://semver.org/). Maintainers publish the npm package from a terminal. Pushing a matching annotated `v*.*.*` tag starts the [GitHub release workflow](../.github/workflows/release.yml). It verifies the checkout, packages the standalone CLI and attaches the tarball to the release. The plugin and Agent Skill are distributed from GitHub.
 
-## Release steps
+## Prepare the release
 
-1. Ensure `main` is green (`pnpm run format:check`, `bash scripts/verify.sh` prints `VERIFY: PASS`, and `pnpm run test:coverage` shows >= 90% lines and branches on `packages/core`).
-2. Bump `"version"` consistently in:
-   - `package.json`
-   - `packages/core/package.json` and `packages/core/src/version.ts` (`CORE_VERSION`)
-   - `packages/cli/package.json`
-   - `packages/web/package.json`
-   - `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (metadata version)
-3. Add `## [x.y.z] - YYYY-MM-DD` to `CHANGELOG.md`. Use absolute links so the entry works on both registries. Run the checks in step 1 again and `claude plugin validate .`. Review the generated `packages/cli/RELEASE_NOTES.md` and npm README. GitHub uses the same entry when the tag builds.
-4. Commit and push the version bump:
-   ```bash
-   git commit -am "chore(release): v0.1.0"
-   git push origin main
-   ```
-5. Build and publish `packages/cli` to npm from your terminal (use `pnpm` so workspace devDependencies resolve cleanly):
-   ```bash
-   pnpm run build
-   pnpm --filter replaylens publish --access public --no-git-checks
-   ```
-6. Create and push the matching annotated tag to trigger the GitHub Release workflow:
-   ```bash
-   git tag -a v0.1.0 -m "Release v0.1.0"
-   git push origin v0.1.0
-   ```
+1. Start from an up-to-date `main`. Check the latest CI matrix, `npm whoami` and GitHub access before releasing. Use the pinned pnpm version.
+2. Set the same version in the root, core, web and CLI `package.json` files, `CORE_VERSION` in `packages/core/src/version.ts`, `.claude-plugin/plugin.json` and `metadata.version` in `.claude-plugin/marketplace.json`. The packed CLI test checks all six manifests against core.
+3. Add a `## [x.y.z] - YYYY-MM-DD` entry to [CHANGELOG.md](../CHANGELOG.md). Use absolute links that work in both the npm README and the GitHub release notes.
+4. Run the local gates and inspect the generated `packages/cli/RELEASE_NOTES.md` and `packages/cli/README.md`. Keep those generated copies out of Git.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run format:check
+bash scripts/verify.sh
+pnpm run test:coverage
+pnpm audit
+claude plugin validate .
+node packages/cli/dist/bin.js --demo --no-open --port 0
+```
+
+Stop the demo after checking the timeline, diff, findings and an offline export. Confirm `VERIFY: PASS` and at least 90% line and branch coverage in core. Commit and push the reviewed changes. Wait for the Linux, macOS and Windows checks on this exact commit.
+
+## Publish and verify
+
+From the clean verified checkout, rebuild and use pnpm to resolve workspace references in the published manifest.
+
+```bash
+version="$(node -p "require('./packages/cli/package.json').version")"
+pnpm run build
+pnpm --filter replaylens publish --access public --no-git-checks
+npm view "replaylens@$version" version dist.integrity
+```
+
+Push the matching tag from the same commit.
+
+```bash
+git tag -a "v$version" -m "Release v$version"
+git push origin "v$version"
+```
+
+Check the GitHub workflow result, release notes and `replaylens-x.y.z.tgz` asset. Verify `npm view replaylens@latest version` and install each public artifact in a clean temporary project. Run `replaylens --version` and `replaylens check --demo --json`. Confirm that the GitHub plugin manifest and skill match the release. Never republish an existing version or move a public tag.

@@ -8,7 +8,7 @@ Documented from the OpenAI Codex CLI (`codex-rs`) rollout persistence schema (`R
 - **Default directory (Windows):** `%USERPROFILE%\.codex\sessions\YYYY\MM\DD\rollout-<timestamp>-<session-id>.jsonl`
 - **Environment override:** When `CODEX_HOME` is set and non-empty, Codex writes rollouts under `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`.
 - **Flat / custom `--dir` override:** ReplayLens discovery supports both nested date trees (`YYYY/MM/DD/rollout-*.jsonl`) and flat directories containing `*.jsonl` files directly.
-- **Session identifier & working directory:** Unlike Claude Code (which encodes `cwd` into the parent directory name), Codex organizes rollout files strictly by UTC date (`YYYY/MM/DD`). The authoritative `cwd` and session `id` live inside the first `session_meta` record (`payload.cwd`, `payload.id`) or subsequent `turn_context` records (`payload.cwd`). Discovery peeks the first 64 KB of each `.jsonl` file read-only to resolve `id`, `cwd`, and optional subagent sidechain metadata (`payload.source.subagent`).
+- **Session identifier & working directory:** Unlike Claude Code (which encodes `cwd` into the parent directory name), Codex organizes rollout files strictly by UTC date (`YYYY/MM/DD`). The authoritative `cwd` and session `id` live inside the first `session_meta` record (`payload.cwd`, `payload.id`) or subsequent `turn_context` records (`payload.cwd`). Discovery reads up to the first 1 MiB of each `.jsonl` file to resolve `id`, `cwd`, and optional subagent sidechain metadata (`payload.source.subagent`).
 
 ## 2. Top-Level JSONL Record Envelope (`RolloutLine`)
 
@@ -112,7 +112,7 @@ Emitted before each agent turn with the active model slug and working directory:
     *** Delete File: src/legacy.ts
     *** End Patch
     ```
-  - Multi-file patches emit one normalized step per file operation (`Add File` -> `file_write` with `writeType: 'create'` and `originalFile: null`; `Update File` / `Move to` -> `file_edit` with `structuredPatch` and, for single-hunk edits, `oldString`/`newString` so ReplayLens's Diff Scrubber can reconstruct full file state whenever the base file was read; `Delete File` -> `file_edit` summary).
+  - Multi-file patches emit one normalized step per file operation (`Add File` -> `file_write` with `writeType: 'create'` and `originalFile: null`; `Update File` / `Move to` -> `file_edit` with `structuredPatch` and, for single-hunk edits, `oldString`/`newString` so ReplayLens's Diff Scrubber can reconstruct full file state whenever the base file was read; `Delete File` -> `file_edit` with deletion evidence). Move operations preserve both paths. Successful moves and deletes update file history. Failed tool results are excluded from reconstruction.
 - **`local_shell_call` / `local_shell_call_output`**:
   - Native Responses API shell call (`action.command: string[]`), paired by `call_id` and mapped to `shell`.
 - **`web_search_call`**:

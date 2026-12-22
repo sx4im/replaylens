@@ -1,24 +1,31 @@
-# Export Size Budget and Truncation Policy
+# Offline replay size and privacy
 
-ReplayLens exports a session as a single self-contained `.html` file (`replaylens export <session> --out replay.html`). Because coding-agent logs can reach tens or hundreds of megabytes, exports enforce deterministic size caps so generated files stay fast to open in any browser and easy to attach to PRs or bug reports.
+A replay is one self-contained HTML file. Open it without the local server to review the timeline, findings and available file snapshots. Use the export size reported by the CLI or `byteLength` from the Node API when an attachment limit matters.
 
-## Default Limits
+```bash
+replaylens export ./session.jsonl --out replay.html --redact-paths --redact-secrets
+```
 
-| Setting                       | Default                 | CLI Flag                 |
-| ----------------------------- | ----------------------- | ------------------------ |
-| Per-step text/output cap      | 16 KB (`16384` bytes)   | `--max-output-bytes <n>` |
-| Total HTML export size budget | 5 MiB (`5242880` bytes) | `--max-export-mb <n>`    |
+**Review the file before sharing.** Path masking covers recognized project and home directories. Secret masking recognizes common AWS access key IDs, GitHub tokens, OpenAI and Anthropic key patterns and Bearer tokens. Neither covers every credential, path or private code fragment. Raw JSON can contain data beyond the visible text. A truncated replay can still be sensitive.
 
-## Progressive Escalation Stages
+Both flags are opt-in on the command line. The inspector's redacted download requests both filters. Its full download skips both. The [Node API](plugins.md#node-api) defaults to path masking only. The CLI and Node writer reject JSONL destinations, symlinks and links to the input. An existing regular output file can be replaced.
 
-When serializing an export bundle (`enforceExportBudget` in `packages/core/src/export/truncate.ts`), ReplayLens applies truncation in four ordered stages and stops as soon as the output fits within the budget:
+## Limits
 
-1. **Per-step string cap (`--max-output-bytes`):** Truncates `step.output`, `step.text`, `step.fileRead.content`, and `step.fileChange.content` / `originalFile` on clean UTF-8 boundaries and appends:
-   `[truncated by ReplayLens export: showing <X> of <Y> bytes]`
-2. **Raw payload stripping:** If total size still exceeds the budget, replaces `step.raw` on non-`unknown` steps with `{ "_truncated": true, "reason": "Raw payload omitted to stay within ReplayLens export size budget" }`. (`unknown` steps preserve their raw payload as long as possible.)
-3. **Progressive tightening & diff hunk capping:** Halves the per-step string cap down to 1 KB and caps embedded diff hunks to 40 lines per hunk with an inline truncation marker.
-4. **Extreme-session compaction:** Truncates oversized `step.input` objects and non-essential snapshot bodies so the final UTF-8 HTML file stays strictly within `--max-export-mb`.
+| CLI option           | Default                 | Minimum                           | Applies to                                                                           |
+| -------------------- | ----------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
+| `--max-output-bytes` | 16 KiB (16,384 bytes)   | 256 bytes                         | Individual text, output and selected file content fields, before a truncation marker |
+| `--max-export-mb`    | 5 MiB (5,242,880 bytes) | 1 MiB on the CLI, 128 KiB in Node | Target for the whole UTF-8 HTML file                                                 |
 
-## Transparency in the Offline Viewer
+The CLI accepts positive whole numbers and warns when the result exceeds the target. The total is a **best-effort budget**. Preserving step identities, findings, metadata and malformed or unknown records can require more space than the requested limit. Size limits do not bound peak memory during generation.
 
-Every export records `exportMeta` (`truncatedStepsCount`, `strippedRawCount`, `budgetEnforced`, `redactedPaths`). When any truncation occurred, the offline HTML viewer renders a visible banner at the top of the replay explaining how many steps were truncated or had raw JSON omitted.
+## What ReplayLens removes
+
+The exporter masks requested fields before shortening content. It accounts for the viewer and escaped JSON when checking the remaining budget. It stops when the payload fits.
+
+1. Shorten large text and file fields at UTF-8 boundaries. A marker gives the retained and original byte counts.
+2. Replace raw JSON for recognized steps with an omission notice. Preserve the original evidence for unknown steps, subject to the selected masks.
+3. Tighten text limits and shorten diff hunks.
+4. Compact large tool inputs and file content. If still necessary, remove embedded snapshots and further reduce output.
+
+The offline banner and `bundle.exportMeta` describe trimming and masking. `budgetEnforced` means the exporter performed additional compaction. It does not guarantee the final file fits. Increase the limits and export again from the source if a step needs more detail.

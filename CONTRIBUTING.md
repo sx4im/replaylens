@@ -4,12 +4,12 @@ Thanks for helping make coding-agent sessions easier to debug. Everything in Rep
 
 ## Local Development Setup
 
-Requires Node.js >= 20 and `pnpm`.
+Use Node.js 24 for development and the pnpm version pinned in [package.json](package.json). The distributed CLI supports Node.js 20 and later. For source builds, use current patches of Node.js 20, 22, 24 or 26 to meet the development tools’ engine requirements.
 
 ```bash
 git clone https://github.com/sx4im/replaylens.git
 cd replaylens
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run format:check
 bash scripts/verify.sh
 ```
@@ -26,6 +26,8 @@ pnpm run build                # Build core, web, and bundled CLI
 node packages/cli/dist/bin.js --demo   # Run locally against bundled sample session
 ```
 
+Read the [state machine map](docs/state-machines.md) before changing a lifecycle. Add a regression test near its owner and update the map if a transition changes.
+
 ## Engineering Standards
 
 - Strict TypeScript (`strict: true`, `noUncheckedIndexedAccess: true`), zero `any`.
@@ -34,13 +36,13 @@ node packages/cli/dist/bin.js --demo   # Run locally against bundled sample sess
 - Never commit raw personal logs, API keys, tokens, or personal filesystem paths in fixtures.
 - Follow Conventional Commits (`feat(core): ...`, `fix(web): ...`, `test(cli): ...`).
 
-## Write an Adapter in 30 Minutes
+## Write an adapter
 
-Want to add support for Codex CLI, Cursor, Gemini CLI, or another coding agent? All agent-specific parsing lives behind the `AgentAdapter` interface in `packages/core`.
+Claude Code and OpenAI Codex CLI are already supported. To add Cursor, Gemini CLI or another agent, start with the on-disk format. All agent-specific parsing lives behind the `AgentAdapter` interface in `packages/core`.
 
 ### Step 1: Document the real on-disk format first (10 min)
 
-Before writing parser code, inspect at least three real sessions (small, medium, large) from the target agent and document the observed schema in `docs/log-format-<agent>.md`:
+Before writing parser code, inspect at least three authorized, sanitized examples (small, medium, large) from the target agent and document the observed schema in `docs/log-format-<agent>.md`:
 
 - Default log directory on Linux, macOS, and Windows
 - File format (JSONL, SQLite, JSON) and record structure

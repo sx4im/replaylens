@@ -1,6 +1,6 @@
 # Add OpenAI Codex CLI Adapter
 
-**Labels:** `good first issue`, `adapter`, `help wanted`
+**Implemented in v0.2.0. See the [Codex log format](../log-format-codex.md).**
 
 ## Goal
 

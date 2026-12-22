@@ -1,6 +1,6 @@
 # Add Secret-Pattern Redaction Option (`--redact-secrets`) to HTML Export
 
-**Labels:** `good first issue`, `security`, `export`
+**Implemented in v0.3.0. See [export privacy and limits](../export-budget.md).**
 
 ## Goal
 

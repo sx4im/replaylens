@@ -5,13 +5,13 @@
     "url": "https://github.com/sx4im"
   },
   "metadata": {
-    "description": "ReplayLens local DevTools plugin for Claude Code and OpenAI Codex CLI sessions.",
-    "version": "0.2.1"
+    "description": "Local session replay, file history and token usage for Claude Code and OpenAI Codex CLI.",
+    "version": "0.3.0"
   },
   "plugins": [
     {
       "name": "replaylens",
-      "description": "Inspect local Claude Code and Codex CLI transcripts, detect token waste, scrub file diffs, and export offline HTML replays.",
+      "description": "Local session viewer for Claude Code and OpenAI Codex CLI. Replay JSONL logs, inspect file diffs, find token waste and export offline HTML.",
       "source": "./"
     }
   ]

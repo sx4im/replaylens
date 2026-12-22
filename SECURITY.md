@@ -10,10 +10,9 @@ Security fixes are released on the latest `0.x` release line.
 
 Please **do not** open a public GitHub issue for security vulnerabilities or paste unredacted session transcripts containing credentials or private source code.
 
-Report vulnerabilities privately via GitHub Security Advisories:
-https://github.com/sx4im/replaylens/security/advisories/new
+[Report a vulnerability privately through GitHub](https://github.com/sx4im/replaylens/security/advisories/new).
 
-Include:
+Please include the following details.
 
 - Steps to reproduce (use sanitized synthetic JSONL lines only)
 - Affected ReplayLens version and Node.js version
@@ -26,4 +25,5 @@ We aim to acknowledge reports within 48 hours and publish a fix promptly.
 - **Local-only:** HTTP server binds strictly to `127.0.0.1` and enforces `Host` and `Origin` header validation.
 - **Read-only:** ReplayLens never modifies or deletes your source agent logs.
 - **Zero telemetry:** Zero outbound network calls in product code.
-- **Offline HTML export:** Enforces `Content-Security-Policy: default-src 'none'` and escapes `<`, `>`, `&`, U+2028, and U+2029 in embedded JSON.
+- **Offline replay.** The viewer allows only its embedded script by SHA-256 hash. It escapes HTML-sensitive characters in JSON and blocks external resources, forms and base URLs.
+- **Export privacy.** [Optional masks](docs/export-budget.md) recognize common paths and credentials. Private data can remain, including in raw JSON. Review replays before sharing. Treat check reports and the local server as sensitive too. Any process with access to your loopback interface can make direct requests.
