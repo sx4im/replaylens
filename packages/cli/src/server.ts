@@ -3,6 +3,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { CORE_VERSION, type StepKind } from '@replaylens/core';
+import { isJsonPath } from './opencode-import.js';
 import { applySecurityHeaders, isAllowedHostHeader, isAllowedOriginHeader } from './security.js';
 import { SessionStore, type SessionStoreOptions } from './session-store.js';
 
@@ -172,6 +173,14 @@ export async function createReplayLensServer(
     includeSidechains: options.includeSidechains,
     maxCachedDetails: options.maxCachedDetails,
   });
+
+  // Reject invalid imports before binding a port or opening a browser.
+  if (isJsonPath(options.filePath)) {
+    if ((await store.listSessions()).length === 0)
+      throw new Error('OpenCode session export not found.');
+  } else if (options.adapter === 'opencode') {
+    throw new Error('Provide an OpenCode session export with a .json extension.');
+  }
 
   let boundPort = options.port;
 

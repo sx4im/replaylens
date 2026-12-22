@@ -96,7 +96,7 @@ export interface ExportSessionHtmlOptions extends SessionLoadOptions {
   maxOutputBytes?: number;
   /** Total HTML export size budget in MiB. */
   maxExportMb?: number;
-  /** Optional replay destination. JSONL files, links to the source and symlinks are rejected. */
+  /** Optional replay destination. JSON and JSONL files, source aliases and symlinks are rejected. */
   outPath?: string;
 }
 
@@ -154,7 +154,7 @@ export async function discoverSessions(
 
 /**
  * Loads, normalizes, summarizes, and runs waste detectors on a single session
- * identified by {@link SessionRef}, session ID, or `.jsonl` file path.
+ * identified by {@link SessionRef}, session ID, JSONL file, or explicit OpenCode JSON export.
  */
 export async function inspectSession(
   target: string | SessionRef,
@@ -274,7 +274,7 @@ export async function exportSessionHtml(
 
 async function writeReplayFile(sourcePath: string, outPath: string, html: string): Promise<void> {
   const output = path.resolve(outPath);
-  if (output === path.resolve(sourcePath) || /\.jsonl[. ]*$/i.test(output)) {
+  if (output === path.resolve(sourcePath) || /\.jsonl?[. ]*$/i.test(output)) {
     throw new Error('Refusing to overwrite a session log. Choose a separate HTML output file.');
   }
 

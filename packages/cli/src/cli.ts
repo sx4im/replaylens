@@ -6,12 +6,14 @@ import {
   CORE_VERSION,
   getDefaultPricingTable,
   loadPricingTable,
+  MAX_OPENCODE_EXPORT_BYTES,
   type FindingSeverity,
 } from '@replaylens/core';
 import { executeCheckCommand } from './check-cmd.js';
 import { demoFilePath } from './demo-session.js';
 import { executeExportCommand } from './export-cmd.js';
 import { openBrowser } from './open-browser.js';
+import { isJsonPath, openCodeInputError } from './opencode-import.js';
 import { createReplayLensServer, type RunningReplayLensServer } from './server.js';
 import { validateAdapterFilter } from './session-resolver.js';
 import { terminalLine } from './terminal.js';
@@ -79,6 +81,8 @@ export class CliParseError extends Error {
 
 /** I/O and handler hooks for testable CLI execution. */
 export interface CliRuntimeDeps {
+  /** Input for `check -`. Defaults to process.stdin only when explicitly requested. */
+  stdin?: AsyncIterable<Uint8Array | string>;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   onServe?: (cmd: ServeCommand) => Promise<number>;
@@ -98,15 +102,21 @@ export function formatHelpText(): string {
   return [
     `ReplayLens v${CORE_VERSION} — DevTools for coding agents (100% local, zero telemetry)`,
     '',
-    'Usage: replaylens [session.jsonl] [options]',
-    '       replaylens check [session-or-file | --demo | --latest] [options]',
+    'Usage: replaylens [session.jsonl | session.json] [options]',
+    '       replaylens check [session-or-file | - | --demo | --latest] [options]',
     '       replaylens export <session-id-or-file> --out <replay.html> [options]',
     '       replaylens pricing --print      Print built-in USD rates as JSON for --pricing',
+    '',
+    'OpenCode session exports:',
+    '  Open one export with replaylens session.json or pipe the JSON directly to check.',
+    '  opencode export <id> | replaylens check - --json',
+    '  Some OpenCode versions use opencode session export <id>.',
+    `  JSON imports are explicit only, up to ${MAX_OPENCODE_EXPORT_BYTES / 1024 / 1024} MiB each.`,
     '',
     'Server options:',
     `  -p, --port <number>      Port to bind on 127.0.0.1 (default: ${DEFAULT_PORT})`,
     '  -d, --dir <path>         Override sessions directory',
-    '      --adapter <id>       Filter adapter: all (default), claude-code, codex',
+    '      --adapter <id>       all (default), claude-code, codex, opencode (import only)',
     '      --demo               Open or check only the bundled sample session',
     '      --pricing <path>     Path to custom pricing JSON file',
     '      --no-open            Do not open the browser automatically',
@@ -240,16 +250,24 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   if (positionals.length > (hasSubcommand ? 2 : 1)) {
     throw new CliParseError('Expected at most one session argument.');
   }
+  const target = hasSubcommand ? positionals[1] : firstPos;
+  const adapter =
+    typeof values['adapter'] === 'string' ? parseAdapterFlag(values['adapter']) : undefined;
+  if (target === '-' && (firstPos !== 'check' || values['dir'] !== undefined)) {
+    throw new CliParseError(
+      'Use replaylens check - without --dir to read a piped OpenCode export.',
+    );
+  }
+  const inputError = openCodeInputError(target, adapter);
+  if (inputError) throw new CliParseError(inputError);
   const demo = values['demo'] === true;
   if (demo) {
     if (firstPos === 'export') {
       throw new CliParseError('--demo is available for the inspector and check command only.');
     }
-    const target = firstPos === 'check' ? positionals[1] : firstPos;
     if (target !== undefined || values['dir'] !== undefined || values['latest'] === true) {
       throw new CliParseError('Use --demo without a session argument, --dir or --latest.');
     }
-    const adapter = typeof values['adapter'] === 'string' ? values['adapter'].trim() : undefined;
     if (adapter && adapter !== 'all' && adapter !== 'claude-code') {
       throw new CliParseError('The bundled --demo session uses the claude-code adapter.');
     }
@@ -278,9 +296,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
     if (typeof values['dir'] === 'string') {
       result.dir = values['dir'];
     }
-    if (typeof values['adapter'] === 'string') {
-      result.adapter = parseAdapterFlag(values['adapter']);
-    }
+    if (adapter) result.adapter = adapter;
     if (typeof values['pricing'] === 'string') {
       result.pricingPath = values['pricing'];
     }
@@ -311,9 +327,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
     if (typeof values['dir'] === 'string') {
       result.dir = values['dir'];
     }
-    if (typeof values['adapter'] === 'string') {
-      result.adapter = parseAdapterFlag(values['adapter']);
-    }
+    if (adapter) result.adapter = adapter;
     if (typeof values['pricing'] === 'string') {
       result.pricingPath = values['pricing'];
     }
@@ -328,7 +342,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
 
   let filePath: string | undefined;
   if (firstPos !== undefined) {
-    if (firstPos.endsWith('.jsonl')) {
+    if (firstPos.endsWith('.jsonl') || isJsonPath(firstPos)) {
       filePath = firstPos;
     } else {
       throw new CliParseError(`Unknown command "${firstPos}". Run "replaylens --help" for usage.`);
@@ -349,9 +363,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
   if (typeof values['dir'] === 'string') {
     serve.dir = values['dir'];
   }
-  if (typeof values['adapter'] === 'string') {
-    serve.adapter = parseAdapterFlag(values['adapter']);
-  }
+  if (adapter) serve.adapter = adapter;
   if (filePath !== undefined) {
     serve.filePath = filePath;
   }

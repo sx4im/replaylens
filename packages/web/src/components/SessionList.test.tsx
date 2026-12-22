@@ -136,7 +136,7 @@ describe('SessionList', () => {
     expect(screen.queryByText('Fix auth bug')).not.toBeInTheDocument();
   });
 
-  it('shows empty state with --dir instructions when no sessions exist', () => {
+  it('distinguishes folder discovery from opening an OpenCode export', () => {
     render(
       <SessionList
         sessions={[]}
@@ -149,6 +149,24 @@ describe('SessionList', () => {
 
     expect(screen.getByText('No sessions found')).toBeInTheDocument();
     expect(screen.getByText(/npx replaylens --dir/i)).toBeInTheDocument();
+    expect(screen.getByText('replaylens ./opencode.json')).toBeInTheDocument();
+  });
+
+  it('labels an imported OpenCode session in its badge and accessible name', () => {
+    const sessions = sampleSessions.slice(0, 1).map((s) => ({ ...s, adapter: 'opencode' }));
+    render(
+      <SessionList
+        sessions={sessions}
+        loading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('OpenCode')).toHaveAttribute('data-adapter', 'opencode');
+    expect(
+      screen.getByRole('button', { name: /Open Fix auth bug .*OpenCode/ }),
+    ).toBeInTheDocument();
   });
 
   it('hides adapter filter pills for single-adapter lists and shows adapter badges + filter pills when 2+ adapters exist', () => {

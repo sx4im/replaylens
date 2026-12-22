@@ -8,7 +8,7 @@ replaylens export ./session.jsonl --out replay.html --redact-paths --redact-secr
 
 **Review the file before sharing.** Path masking covers recognized project and home directories. Secret masking recognizes common AWS access key IDs, GitHub tokens, OpenAI and Anthropic key patterns and Bearer tokens. Neither covers every credential, path or private code fragment. Raw JSON can contain data beyond the visible text. A truncated replay can still be sensitive.
 
-Both flags are opt-in on the command line. The inspector's redacted download requests both filters. Its full download skips both. The [Node API](plugins.md#node-api) defaults to path masking only. The CLI and Node writer reject JSONL destinations, symlinks and links to the input. An existing regular output file can be replaced.
+Both flags are opt-in on the command line. The inspector's redacted download requests both filters. Its full download skips both. The [Node API](plugins.md#node-api) defaults to path masking only. The CLI and Node writer reject JSON and JSONL destinations, symlinks and links to the input. An existing regular output file can be replaced.
 
 ## Limits
 

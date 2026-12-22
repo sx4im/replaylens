@@ -1,6 +1,7 @@
 export function formatAdapterLabel(adapter: string): string {
   if (adapter === 'claude-code') return 'Claude Code';
   if (adapter === 'codex') return 'Codex';
+  if (adapter === 'opencode') return 'OpenCode';
   const cleaned = adapter.trim();
   if (!cleaned) return 'Agent';
   return cleaned
@@ -16,7 +17,7 @@ export interface AdapterBadgeProps {
 }
 
 /**
- * Compact, WCAG AA verified adapter badge for Claude Code, Codex, and custom adapters.
+ * Compact adapter badge for built-in and custom adapters.
  * Uses semantic foreground tokens on `--bg-elevated` (verified >= 4.5:1 in dark & light themes).
  */
 export function AdapterBadge({ adapter, className = '' }: AdapterBadgeProps) {

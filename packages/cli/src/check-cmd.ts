@@ -18,6 +18,7 @@ import {
 } from '@replaylens/core';
 import type { CheckCommand, CliRuntimeDeps } from './cli.js';
 import { demoFilePath } from './demo-session.js';
+import { readOpenCodeStdin } from './opencode-import.js';
 import {
   buildDirectFileRef,
   discoverSessionRefs,
@@ -125,18 +126,20 @@ function formatTerminalSummary(report: CheckReportJson): string {
 }
 
 /**
- * Executes `replaylens check [session-or-file] [--latest] [--json] [--fail-on ...]`.
+ * Executes `replaylens check [session-or-file | -] [--latest] [--json] [--fail-on ...]`.
  * Returns `0` when passing, `2` when findings meet `--fail-on`, and `1` on operational errors.
  */
 export async function executeCheckCommand(
   cmd: CheckCommand,
-  io: Pick<CliRuntimeDeps, 'stdout' | 'stderr'>,
+  io: Pick<CliRuntimeDeps, 'stdin' | 'stdout' | 'stderr'>,
 ): Promise<number> {
   let ref: SessionRef | null = null;
   try {
     if (cmd.demo) {
       ref = await buildDirectFileRef(demoFilePath, 'claude-code');
       if (!ref) throw new Error('Bundled demo session not found.');
+    } else if (cmd.session === '-') {
+      ref = await readOpenCodeStdin(io.stdin, cmd.adapter);
     } else if (cmd.session) {
       ref = await resolveSessionTarget(cmd.session, {
         dir: cmd.dir,

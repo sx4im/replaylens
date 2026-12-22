@@ -288,11 +288,15 @@ export function SessionList({
             ReplayLens looks in{' '}
             <code className="font-mono text-[var(--text-primary)]">~/.claude/projects</code> and{' '}
             <code className="font-mono text-[var(--text-primary)]">~/.codex/sessions</code> by
-            default. Point it at a custom folder with:
+            default. Use <code className="font-mono">--dir</code> to scan another folder.
           </p>
           <pre className="inline-block max-w-full whitespace-pre-wrap mt-2 px-3 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--accent)]">
             npx replaylens --dir /path/to/sessions
           </pre>
+          <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+            Open a single OpenCode session export with{' '}
+            <code className="font-mono text-[var(--accent)]">replaylens ./opencode.json</code>.
+          </p>
         </div>
       ) : visibleSessions.length === 0 ? (
         <div className="border border-[var(--border-subtle)] rounded-md bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-secondary)]">

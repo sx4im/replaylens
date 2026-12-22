@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import {
   buildFileTimeline,
   compareSeverity,
@@ -105,9 +106,9 @@ interface RefCacheEntry {
 /** Options for {@link SessionStore}. */
 export interface SessionStoreOptions {
   dir?: string;
-  /** Optional single `.jsonl` file path to inspect directly. */
+  /** Optional JSONL transcript or OpenCode JSON session export to inspect directly. */
   filePath?: string;
-  /** Optional adapter filter (`'all'`, `'claude-code'`, `'codex'`, or a registered adapter ID). */
+  /** Optional adapter filter. OpenCode requires an explicit `.json` file. */
   adapter?: string;
   pricingPath?: string;
   includeSidechains?: boolean;
@@ -239,6 +240,24 @@ export class SessionStore {
     return this.pricingTablePromise;
   }
 
+  private async scanRefs(): Promise<SessionRef[]> {
+    // An OpenCode reference holds the parsed export. Check freshness before
+    // decoding a potentially large, unchanged JSON document every two seconds.
+    const prior = this.refCache?.refs[0];
+    if (this.filePath && prior?.adapter === 'opencode') {
+      const info = await stat(prior.sourcePath).catch(() => null);
+      if (info?.isFile() && info.mtimeMs === prior.mtimeMs && info.size === prior.fileSizeBytes) {
+        return [prior];
+      }
+    }
+    return discoverSessionRefs({
+      dir: this.dir,
+      filePath: this.filePath,
+      adapter: this.adapter,
+      includeSidechains: this.includeSidechains,
+    });
+  }
+
   private async discoverRefs(refresh = false): Promise<SessionRef[]> {
     if (!refresh) {
       if (this.inflightRefs) return this.inflightRefs;
@@ -247,12 +266,7 @@ export class SessionStore {
       }
     }
 
-    const scan = discoverSessionRefs({
-      dir: this.dir,
-      filePath: this.filePath,
-      adapter: this.adapter,
-      includeSidechains: this.includeSidechains,
-    });
+    const scan = this.scanRefs();
     this.inflightRefs = scan;
     this.refCache = null;
     try {
@@ -380,10 +394,10 @@ export class SessionStore {
         pricingTable,
         onMetadata: (partial) => Object.assign(metadata, partial),
       })) {
-        // Strip heavy raw payload from in-memory cache; hydrated on demand via byteOffset.
+        // JSONL payloads can be read by offset. Imported JSON parts have no offsets.
         const compactStep: Step = {
           ...step,
-          raw: step.kind === 'unknown' && step.byteOffset === undefined ? step.raw : undefined,
+          raw: step.byteOffset === undefined ? step.raw : undefined,
         };
         steps.push(compactStep);
         stepById.set(compactStep.id, compactStep);
@@ -489,6 +503,10 @@ export class SessionStore {
   /** Lists all discovered sessions with lightweight summaries sorted newest-first. */
   public async listSessions(opts: { refresh?: boolean } = {}): Promise<SessionListItem[]> {
     const refs = await this.discoverRefs(opts.refresh === true);
+    if (this.filePath && refs[0]?.adapter === 'opencode') {
+      const detail = await this.loadDetail(refs[0]);
+      return [buildSessionListItem(detail.ref, detail.session, detail.findingsReport)];
+    }
     return mapConcurrent(refs, MAX_LIST_CONCURRENCY, (ref) => this.loadSummary(ref));
   }
 

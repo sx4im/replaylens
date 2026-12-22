@@ -1,8 +1,10 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  createOpenCodeSessionRef,
   getAdapter,
   listAdapters,
+  readOpenCodeExport,
   readSessionHead,
   type AgentAdapter,
   type ParsedSessionMetadata,
@@ -11,6 +13,7 @@ import {
   type Step,
   type StreamOptions,
 } from '@replaylens/core';
+import { isJsonPath, openCodeInputError } from './opencode-import.js';
 
 const CODEX_RECORD_TYPES = new Set<string>([
   'session_meta',
@@ -155,13 +158,15 @@ export function streamSessionWithAdapter(
 }
 
 /**
- * Builds a {@link SessionRef} for a direct `.jsonl` file path on disk, sniffing
- * the transcript header to choose the right registered adapter when none is forced.
+ * Builds a {@link SessionRef} for a single transcript. Validate explicit OpenCode
+ * JSON exports as one document and detect JSONL adapters from the file header.
  */
 export async function buildDirectFileRef(
   filePath: string,
   requestedAdapter?: string,
 ): Promise<SessionRef | null> {
+  const inputError = openCodeInputError(filePath, requestedAdapter);
+  if (inputError) throw new Error(inputError);
   const resolved = path.resolve(filePath);
   let info: Awaited<ReturnType<typeof stat>>;
   try {
@@ -171,6 +176,14 @@ export async function buildDirectFileRef(
   }
   if (!info.isFile()) {
     return null;
+  }
+  if (isJsonPath(filePath)) {
+    return createOpenCodeSessionRef(
+      await readOpenCodeExport(resolved),
+      resolved,
+      info.size,
+      info.mtimeMs,
+    );
   }
 
   const sniff = await sniffFileHead(resolved);
@@ -308,15 +321,16 @@ function disambiguateSessionIds(refs: SessionRef[]): void {
 }
 
 /**
- * Resolves a session argument (either a direct `.jsonl` file path or a discovered
+ * Resolves a session argument (either a direct transcript file path or a discovered
  * session ID) across selected adapters.
  */
 export async function resolveSessionTarget(
   target: string,
   opts: { dir?: string; adapter?: string; includeSidechains?: boolean } = {},
 ): Promise<SessionRef | null> {
+  if (target === '-') throw new Error('Use replaylens check - to read a piped OpenCode export.');
   const direct = await buildDirectFileRef(target, opts.adapter);
-  if (direct) {
+  if (direct || isJsonPath(target)) {
     return direct;
   }
 
