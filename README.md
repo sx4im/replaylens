@@ -74,7 +74,7 @@ replaylens check --latest
 replaylens check --adapter codex --latest --json
 ```
 
-For a one-off run, `pnpm dlx replaylens --demo` and `bunx replaylens --demo` also work with Node.js installed.
+With Node.js installed, you can also run `pnpm dlx replaylens@0.4.0 --demo` or `bunx replaylens@0.4.0 --demo`. Pin the version because a package manager's [minimum release age](https://pnpm.io/settings/dependency-resolution#minimumreleaseage) can select an older CLI.
 
 ### Agent support
 

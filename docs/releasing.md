@@ -7,7 +7,7 @@ Use [Semantic Versioning](https://semver.org/). Maintainers publish the npm pack
 1. Start from an up-to-date `main`. Check the latest CI matrix, `npm whoami` and GitHub access before releasing. Use the pinned pnpm version.
 2. Set the same version in the root, core, web and CLI `package.json` files, `CORE_VERSION` in `packages/core/src/version.ts`, `.claude-plugin/plugin.json` and `metadata.version` in `.claude-plugin/marketplace.json`. The packed CLI test checks all six manifests against core.
 3. Add a `## [x.y.z] - YYYY-MM-DD` entry to [CHANGELOG.md](../CHANGELOG.md). Use absolute links that work in both the npm README and the GitHub release notes.
-4. Run the local gates and inspect the generated `packages/cli/RELEASE_NOTES.md` and `packages/cli/README.md`. Keep those generated copies out of Git. Check the pinned npm versions in `skills/replaylens/SKILL.md` and `commands/check.md` against the new version.
+4. Run the local gates and inspect the generated `packages/cli/RELEASE_NOTES.md` and `packages/cli/README.md`. Keep those generated copies out of Git. Check the pinned npx, pnpm and Bun examples in `README.md`, `skills/replaylens/SKILL.md` and `commands/check.md` against the new version.
 
 ```bash
 pnpm install --frozen-lockfile
