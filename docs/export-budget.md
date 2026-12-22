@@ -10,6 +10,8 @@ replaylens export ./session.jsonl --out replay.html --redact-paths --redact-secr
 
 Both flags are opt-in on the command line. The inspector's redacted download requests both filters. Its full download skips both. The [Node API](plugins.md#node-api) defaults to path masking only. The CLI and Node writer reject JSON and JSONL destinations, symlinks and links to the input. An existing regular output file can be replaced.
 
+OpenCode `--sanitize` may remove the project directory while keeping a full path in a failed tool’s output. If the directory is hidden, path masking also hides error details and structured responses in the offline replay. Recreate any affected 0.3.0 replays with 0.3.1 or later before sharing.
+
 ## Limits
 
 | CLI option           | Default                 | Minimum                           | Applies to                                                                           |

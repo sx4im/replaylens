@@ -1,6 +1,6 @@
 {
   "name": "replaylens",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local session viewer for Claude Code, OpenAI Codex CLI and OpenCode exports. Replay tool calls, inspect file diffs and find token waste.",
   "license": "MIT",
   "author": "Saim <https://github.com/sx4im>",

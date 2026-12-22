@@ -43,20 +43,20 @@ Open **Fix invoice discount edge case** and press `3`. The agent read the same f
 
 ## Install
 
-With Node.js 20 or later, run the pinned v0.3.0 CLI from GitHub in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
+With Node.js 20 or later, run the pinned v0.3.1 CLI from GitHub in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
 
 ```bash
-npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz replaylens --demo
+npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz replaylens --demo
 ```
 
-For repeated use, install the latest npm release. OpenCode imports and the new checks require version 0.3.0 or later.
+For repeated use, install the latest npm release. Check the installed version before working with real logs. Use 0.3.1 or later for OpenCode exports.
 
 ```bash
 npm install -g replaylens
-replaylens
+replaylens --version
 ```
 
-You can also download the [v0.3.0 package](https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz) and run `npm install -g ./replaylens-0.3.0.tgz` from the download directory.
+You can also download the [v0.3.1 package](https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz) and run `npm install -g ./replaylens-0.3.1.tgz` from the download directory.
 
 **Check `replaylens --version` before using `check --demo`.** Versions before 0.3.0 can select a real session for that command. The interactive `--demo` above uses the bundled example.
 

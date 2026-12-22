@@ -41,8 +41,18 @@ export interface HtmlExportResult {
   bundle: ExportBundle;
 }
 
-function cloneForExport<T>(val: T): T {
-  return JSON.parse(JSON.stringify(val)) as T;
+function cloneForExport<T>(val: T, filter?: (key: string, value: unknown) => unknown): T {
+  return JSON.parse(JSON.stringify(val, filter)) as T;
+}
+
+const HIDDEN_ERROR = '[OpenCode error details hidden]';
+
+// OpenCode --sanitize replaces the directory but can leave absolute paths in
+// errors. Filter whole subtrees, including nested errors on malformed records.
+function maskOpenCodeField(key: string, value: unknown): unknown {
+  if (key === 'error') return HIDDEN_ERROR;
+  if (key === 'structured') return '[OpenCode structured response hidden]';
+  return value;
 }
 
 function buildFileSnapshots(steps: readonly Step[]): {
@@ -95,10 +105,14 @@ export function exportSessionToHtml(
   const maxExportMb = options.maxExportMb ?? DEFAULT_MAX_EXPORT_MB;
   const redactPaths = options.redactPaths === true;
   const redactSecrets = options.redactSecrets === true;
+  const hideOpenCodeErrors =
+    redactPaths &&
+    session.adapter === 'opencode' &&
+    session.projectPath.startsWith('[redacted:session-directory:');
 
   let bundle: ExportBundle = {
     session: cloneForExport(session),
-    steps: cloneForExport([...steps]),
+    steps: cloneForExport([...steps], hideOpenCodeErrors ? maskOpenCodeField : undefined),
     findingsReport: cloneForExport(report),
     files: [...files],
     mutations: cloneForExport(mutations),
@@ -116,6 +130,15 @@ export function exportSessionToHtml(
     },
   };
 
+  if (hideOpenCodeErrors) {
+    // Normalized fields can repeat details from the raw record.
+    for (const step of bundle.steps) {
+      if (!step.isError) continue;
+      if (step.output !== undefined) step.output = HIDDEN_ERROR;
+      if (step.kind === 'system') step.summary = HIDDEN_ERROR;
+    }
+    for (const error of bundle.findingsReport.errors) error.message = HIDDEN_ERROR;
+  }
   if (redactPaths || redactSecrets) {
     bundle = redactValue(bundle, session.projectPath, { redactPaths, redactSecrets });
   }

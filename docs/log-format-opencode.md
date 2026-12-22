@@ -4,7 +4,7 @@ ReplayLens imports one UTF-8 JSON document from OpenCode. On Linux, macOS and Wi
 
 ## Export and inspect one session
 
-Use [ReplayLens 0.3.0 or later](../README.md#install). Find the session ID with `opencode session list`. Replace `ses_example` below with that ID. With [OpenCode 1.19.6](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/export.ts), pipe the JSON directly into a check or save it for interactive replay.
+Use [ReplayLens 0.3.1 or later](../README.md#install). Find the session ID with `opencode session list`. Replace `ses_example` below with that ID. With [OpenCode 1.19.6](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/export.ts), pipe the JSON directly into a check or save it for interactive replay.
 
 ```sh
 opencode export ses_example | replaylens check - --json
@@ -12,7 +12,7 @@ opencode export ses_example > session.json
 replaylens session.json
 ```
 
-The [current OpenCode CLI guide](https://opencode.ai/docs/cli/commands/#session) lists `opencode session export ses_example`. Use that spelling if your installed version lists `export` under `opencode session --help`. The `--sanitize` option replaces some fields with placeholders. This limits read, command and diff evidence. Review any export before sharing it.
+The [current OpenCode CLI guide](https://opencode.ai/docs/cli/commands/#session) lists `opencode session export ses_example`. Use that spelling if your installed version lists `export` under `opencode session --help`. The `--sanitize` option replaces some fields with placeholders. This limits read, command and diff evidence. A sanitized export can still contain absolute paths in tool and model errors. With path masking enabled, ReplayLens 0.3.1 hides error details and structured responses when OpenCode has replaced the project directory with a placeholder. Full replays and the live inspector retain the original data. Review any export before sharing it.
 
 The JSON document is loaded in memory. Keep files and piped input at or below 128 MiB. Piping avoids saving another copy of a transcript to disk. A malformed or unrelated document fails before inspection. Unknown messages or parts inside a valid session remain visible with their original data.
 

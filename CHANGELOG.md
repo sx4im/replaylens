@@ -4,6 +4,21 @@ All notable changes to ReplayLens are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-22
+
+### Fixed
+
+- OpenCode can hide the project directory with `--sanitize` while leaving full paths in errors. A path-masked ReplayLens export now hides remaining error details and structured responses in this case. The source and live inspector keep their original data. Recreate affected 0.3.0 HTML replays before sharing. [Review the masking limits](https://github.com/sx4im/replaylens/blob/v0.3.1/docs/export-budget.md).
+- The [agent skill and Claude Code plugin](https://github.com/sx4im/replaylens/blob/v0.3.1/docs/plugins.md#install-the-skill) now use the patched [CLI package](https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz).
+
+### Install in OpenCode, Claude Code and Codex
+
+```bash
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
+```
+
+Reopen your agent and ask “Use ReplayLens to check the demo for token waste.” [Full changelog](https://github.com/sx4im/replaylens/blob/v0.3.1/CHANGELOG.md)
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

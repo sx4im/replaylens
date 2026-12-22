@@ -27,7 +27,7 @@ Run one command in your terminal for OpenCode, Claude Code and Codex. Use Git an
 npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
 ```
 
-The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.3.0 or later. With permission, it can run the [pinned GitHub package](https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz) through npx on first use. Its [npm download setting](https://docs.npmjs.com/cli/using-npm/config/#allow-remote) applies to that command only. It disables install scripts.
+The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.3.1 or later. With permission, it can run the [pinned GitHub package](https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz) through npx on first use. Its [npm download setting](https://docs.npmjs.com/cli/using-npm/config/#allow-remote) applies to that command only. It disables install scripts.
 
 Restart the client and ask “Use ReplayLens to check the demo for token waste.” You can also select the skill directly.
 

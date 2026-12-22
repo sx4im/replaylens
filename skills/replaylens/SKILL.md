@@ -5,7 +5,7 @@ description: Inspect Claude Code and OpenAI Codex CLI logs and OpenCode session 
 
 # ReplayLens
 
-Check `replaylens --version` first. Use version 0.3.0 or later with Node.js 20 or later. If the CLI is missing or older and downloads are allowed, replace `replaylens` with `npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz replaylens`. This runs the pinned GitHub release without a global install. Keep npm configuration unchanged. If only registry downloads are allowed, use `npx --yes --ignore-scripts replaylens@0.3.0` when available. Never run a demo check on a version older than 0.3.0. It can select real logs.
+Check `replaylens --version` first. Use version 0.3.1 or later with Node.js 20 or later. If the CLI is missing or older and downloads are allowed, replace `replaylens` with `npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.1/replaylens-0.3.1.tgz replaylens`. This runs the pinned GitHub release without a global install. Keep npm configuration unchanged. If only registry downloads are allowed, use `npx --yes --ignore-scripts replaylens@0.3.1` when available. Never run a demo check on a version older than 0.3.0. It can select real logs.
 
 ## Protect the transcript
 

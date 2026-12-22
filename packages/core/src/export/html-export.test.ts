@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { parseOpenCodeExport } from '../adapters/opencode/index.js';
 import { emptyUsage, type Session, type Step } from '../types.js';
 import { exportSessionToHtml } from './html-export.js';
 
@@ -63,6 +64,62 @@ function makeSampleSession(): { session: Session; steps: Step[] } {
 }
 
 describe('self-contained HTML export (T-060)', () => {
+  it('hides residual error details when OpenCode has removed the project directory', () => {
+    const { session } = makeSampleSession();
+    session.adapter = 'opencode';
+    session.projectPath = '[redacted:session-directory:ses_demo]';
+    const path = '/workspace/private project';
+    const error = 'File not found: ' + path + '/missing.ts';
+    const steps = [
+      ...parseOpenCodeExport({
+        info: { id: 'ses_demo', directory: session.projectPath },
+        messages: [
+          {
+            info: {
+              id: 'msg_1',
+              role: 'assistant',
+              structured: { path },
+              error: { data: { message: error, responseHeaders: { [path]: 'example' } } },
+            },
+            parts: [
+              { id: 'p1', type: 'text', text: '[redacted:text:p1]' },
+              {
+                id: 'p2',
+                type: 'tool',
+                tool: 'read',
+                callID: 'call_1',
+                state: { status: 'error', input: { redacted: 'tool-input:p2' }, error },
+              },
+              { id: 'p3', type: 'retry', attempt: 1, error: { message: error } },
+              { id: 'p4', type: 'tool', tool: 'read', state: { status: 'error', error } },
+            ],
+          },
+        ],
+      }),
+    ];
+    expect(steps[1]?.output).toBe(error);
+    expect(steps[3]?.kind).toBe('unknown');
+    const full = exportSessionToHtml(session, steps);
+    const report = full.bundle.findingsReport;
+    report.errors.push({ detectorId: 'custom', message: error });
+    const masked = exportSessionToHtml(session, steps, report, { redactPaths: true });
+    expect(masked.html.includes(path)).toBe(false);
+    expect(JSON.stringify(masked.bundle).includes(path)).toBe(false);
+    expect(masked.bundle.steps[0]?.raw).toEqual(steps[0]?.raw);
+    expect(masked.bundle.steps[1]).toMatchObject({ isError: true, toolName: 'read' });
+    expect(masked.bundle.steps[3]?.raw).toMatchObject({ id: 'p4', type: 'tool' });
+    expect(steps[1]?.output).toBe(error);
+    expect(report.errors[0]?.message).toBe(error);
+    expect(full.html).toContain(error);
+    expect(exportSessionToHtml(session, steps, undefined, { redactSecrets: true }).html).toContain(
+      error,
+    );
+    const known = exportSessionToHtml({ ...session, projectPath: path }, steps, undefined, {
+      redactPaths: true,
+    });
+    expect(known.bundle.steps[1]?.output).toBe('File not found: <PROJECT>/missing.ts');
+  });
+
   it('masks secrets across the replay before trimming without changing the input or requiring path redaction', () => {
     const { session, steps } = makeSampleSession();
     const step = steps[1];
