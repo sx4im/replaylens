@@ -136,6 +136,17 @@ describe('parseCliArgs', () => {
     expect(formatHelpText()).toContain('--redact-secrets');
   });
 
+  it('only accepts --summary-only on the export command', () => {
+    expect(
+      parseCliArgs(['export', 'sample', '--out', 'summary.html', '--summary-only']),
+    ).toMatchObject({
+      summaryOnly: true,
+    });
+    expect(() => parseCliArgs(['check', '--summary-only'])).toThrow(CliParseError);
+    expect(() => parseCliArgs(['--summary-only'])).toThrow(CliParseError);
+    expect(formatHelpText()).toContain('--summary-only');
+  });
+
   it('parses --help and --version', () => {
     expect(parseCliArgs(['--help'])).toEqual({ command: 'help' });
     expect(parseCliArgs(['-h'])).toEqual({ command: 'help' });

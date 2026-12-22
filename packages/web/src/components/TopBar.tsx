@@ -44,6 +44,11 @@ export function TopBar({
   const exportRef = useRef<HTMLDivElement | null>(null);
   const exportTrigger = useRef<HTMLButtonElement | null>(null);
 
+  function closeExportMenu(): void {
+    setExportOpen(false);
+    exportTrigger.current?.focus();
+  }
+
   useEffect(() => {
     if (!exportOpen) return undefined;
     exportRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -226,14 +231,21 @@ export function TopBar({
               event.stopPropagation();
               if (event.key === 'Escape') {
                 event.preventDefault();
-                setExportOpen(false);
-                exportTrigger.current?.focus();
+                closeExportMenu();
+              } else if (event.key === ' ' && event.target instanceof HTMLAnchorElement) {
+                event.preventDefault();
+                event.target.click();
               } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                 event.preventDefault();
-                const items =
-                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]');
-                const next = event.target === items[0] ? 1 : 0;
-                items[next]?.focus();
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+                );
+                const current = items.findIndex((item) => item === event.target);
+                const next =
+                  event.key === 'ArrowDown'
+                    ? (items[current + 1] ?? items[0])
+                    : (items[current - 1] ?? items.at(-1));
+                next?.focus();
               }
             }}
           >
@@ -243,8 +255,8 @@ export function TopBar({
               onClick={() => setExportOpen((prev) => !prev)}
               aria-haspopup="menu"
               aria-expanded={exportOpen}
-              aria-label="Export HTML replay"
-              title="Export self-contained offline HTML replay"
+              aria-label="Export HTML summary or replay"
+              title="Export an offline HTML summary or replay"
               className="pressable h-7 px-2 inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
             >
               <DownloadSimple size={14} aria-hidden="true" />
@@ -262,11 +274,23 @@ export function TopBar({
                 aria-label="Export HTML options"
                 className="fixed right-2 top-11 sm:absolute sm:right-0 sm:top-full mt-1 z-50 w-64 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4rem)] overflow-y-auto rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl py-1"
               >
+                <a
+                  role="menuitem"
+                  href={apiClient.getSummaryExportUrl(session.id)}
+                  download
+                  onClick={closeExportMenu}
+                  className="block px-3 py-2 text-xs hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
+                >
+                  <div className="font-medium">Export summary only</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Counts, tokens and estimated costs without transcript text
+                  </div>
+                </a>
                 <p
                   id="export-privacy-note"
-                  className="px-3 py-2 text-xs text-[var(--sem-warn)] border-b border-[var(--border-subtle)]"
+                  className="px-3 py-2 text-xs text-[var(--sem-warn)] border-y border-[var(--border-subtle)]"
                 >
-                  Both exports can contain secrets in prompts and tool output. Review the file
+                  Both replays can contain secrets in prompts and tool output. Review each replay
                   before sharing.
                 </p>
                 <a
@@ -274,7 +298,7 @@ export function TopBar({
                   aria-describedby="export-privacy-note"
                   href={apiClient.getExportUrl(session.id, true, { redactSecrets: true })}
                   download
-                  onClick={() => setExportOpen(false)}
+                  onClick={closeExportMenu}
                   className="block px-3 py-2 text-xs hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
                 >
                   <div className="font-medium">Export HTML (Redacted)</div>
@@ -287,7 +311,7 @@ export function TopBar({
                   aria-describedby="export-privacy-note"
                   href={apiClient.getExportUrl(session.id, false)}
                   download
-                  onClick={() => setExportOpen(false)}
+                  onClick={closeExportMenu}
                   className="block px-3 py-2 text-xs hover:bg-[var(--bg-hover)] text-[var(--text-primary)] border-t border-[var(--border-subtle)]"
                 >
                   <div className="font-medium">Export HTML (Full)</div>

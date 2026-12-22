@@ -41,6 +41,8 @@ export interface ExportCommand {
   adapter?: string;
   pricingPath?: string;
   redactPaths: boolean;
+  /** Produce a static aggregate report without transcript or replay data. */
+  summaryOnly?: boolean;
   /** Best-effort masking of recognized credentials in exported HTML. Defaults to off. */
   redactSecrets?: boolean;
   maxOutputBytes?: number;
@@ -129,6 +131,7 @@ export function formatHelpText(): string {
     '',
     'Export options:',
     '  -o, --out <path>         Output path for self-contained HTML replay (required)',
+    '      --summary-only       Export totals only, without transcript or session identifiers',
     '      --redact-paths       Replace local home and project paths with placeholders',
     '      --redact-secrets     Mask common credentials. Review the file before sharing.',
     '      --max-output-bytes   Per-step output truncation cap in bytes (default: 16384)',
@@ -214,6 +217,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
         json: { type: 'boolean', default: false },
         'fail-on': { type: 'string' },
         out: { type: 'string', short: 'o' },
+        'summary-only': { type: 'boolean' },
         'redact-paths': { type: 'boolean', default: false },
         'redact-secrets': { type: 'boolean', default: false },
         'max-output-bytes': { type: 'string' },
@@ -242,6 +246,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       throw new CliParseError('Usage: replaylens pricing --print');
     }
     return { command: 'pricing' };
+  }
+  if (firstPos !== 'export' && values['summary-only']) {
+    throw new CliParseError('--summary-only is available for HTML export only.');
   }
   if (firstPos !== 'export' && (values['redact-secrets'] || values['redact-paths'])) {
     throw new CliParseError('Redaction flags are available for HTML export only.');
@@ -322,6 +329,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliCommand {
       session,
       outPath,
       redactPaths: values['redact-paths'] === true,
+      ...(values['summary-only'] === true ? { summaryOnly: true } : {}),
       ...(values['redact-secrets'] === true ? { redactSecrets: true } : {}),
     };
     if (typeof values['dir'] === 'string') {

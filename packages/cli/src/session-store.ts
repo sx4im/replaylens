@@ -9,6 +9,7 @@ import {
   getFileStateAtStep,
   loadPricingTable,
   readLineAtByteOffset,
+  renderSummaryHtml,
   runDetectors,
   summarizeSession,
   type FileTimeline,
@@ -21,6 +22,7 @@ import {
   type SessionRef,
   type Step,
   type StepKind,
+  type SummaryHtmlResult,
   type Usage,
 } from '@replaylens/core';
 import { discoverSessionRefs, streamSessionWithAdapter } from './session-resolver.js';
@@ -668,6 +670,14 @@ export class SessionStore {
     if (!cached) return null;
     const timeline = this.ensureFileTimeline(cached);
     return getFileStateAtStep(timeline, filePath, stepIndex);
+  }
+
+  /** Exports aggregate totals without hydrating raw records or reconstructing files. */
+  public async exportSummaryHtml(sessionId: string): Promise<SummaryHtmlResult | null> {
+    const cached = await this.resolveSession(sessionId);
+    if (!cached) return null;
+    const { session, findingsReport } = cached;
+    return renderSummaryHtml(session.totals, findingsReport.summary, findingsReport.errors.length);
   }
 
   /** Exports a session as a self-contained offline HTML replay bundle. */

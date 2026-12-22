@@ -7,6 +7,7 @@ import {
   exportSessionToHtml,
   getDefaultPricingTable,
   loadPricingTable,
+  renderSummaryHtml,
   runDetectors,
   summarizeSession,
   type ExportBundle,
@@ -19,6 +20,7 @@ import {
   type Session,
   type SessionRef,
   type Step,
+  type SummaryHtmlResult,
   type WasteDetector,
 } from '@replaylens/core';
 import {
@@ -228,6 +230,29 @@ export async function analyzeSession(
     passed: failOn === undefined || matchedFindings === 0,
     matchedFindings,
   };
+}
+
+/**
+ * Exports an aggregate HTML report without any session identifiers or transcript text.
+ * Returns the same three fields in memory even when writing to `outPath`.
+ */
+export async function exportSummaryHtml(
+  target: string | SessionRef,
+  options: SessionLoadOptions & { outPath?: string } = {},
+): Promise<SummaryHtmlResult> {
+  const { session, findingsReport, ref } = await inspectSession(target, {
+    ...options,
+    includeRaw: false,
+  });
+  const result = renderSummaryHtml(
+    session.totals,
+    findingsReport.summary,
+    findingsReport.errors.length,
+  );
+  if (options.outPath) {
+    await writeReplayFile(ref.sourcePath, options.outPath, result.html);
+  }
+  return result;
 }
 
 /**

@@ -74,6 +74,10 @@ export const apiClient = {
     );
   },
 
+  getSummaryExportUrl(sessionId: string): string {
+    return `/api/sessions/${encodeURIComponent(sessionId)}/export/summary`;
+  },
+
   getExportUrl(sessionId: string, redactPaths: boolean, { redactSecrets = false } = {}): string {
     const query = new URLSearchParams({ redactPaths: String(redactPaths) });
     if (redactSecrets) query.set('redactSecrets', '1');

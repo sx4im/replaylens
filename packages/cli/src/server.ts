@@ -241,7 +241,7 @@ export async function createReplayLensServer(
         return;
       }
 
-      const exportMatch = /^\/api\/sessions\/([^/]+)\/export$/.exec(pathname);
+      const exportMatch = /^\/api\/sessions\/([^/]+)\/export(\/summary)?$/.exec(pathname);
       if (exportMatch?.[1] !== undefined) {
         const sessionId = safeDecodeParam(exportMatch[1]);
         if (sessionId === null) {
@@ -251,7 +251,9 @@ export async function createReplayLensServer(
         const redactPaths = url.searchParams.get('redactPaths') !== 'false';
         const secretFlag = url.searchParams.get('redactSecrets');
         const redactSecrets = secretFlag === '1' || secretFlag === 'true';
-        const exported = await store.exportSessionHtml(sessionId, { redactPaths, redactSecrets });
+        const exported = exportMatch[2]
+          ? await store.exportSummaryHtml(sessionId)
+          : await store.exportSessionHtml(sessionId, { redactPaths, redactSecrets });
         if (!exported) {
           sendJson(res, 404, { error: `Session not found: ${sessionId}` });
           return;

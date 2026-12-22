@@ -27,6 +27,7 @@ describe('web API client and router', () => {
     expect(buildRouteUrl({ view: 'sessions' })).toBe('/');
     // Malformed percent-encoding falls back safely to sessions list
     expect(parseRoute('/sessions/%ZZ', '')).toEqual({ view: 'sessions' });
+    expect(apiClient.getSummaryExportUrl('sess/1')).toBe('/api/sessions/sess%2F1/export/summary');
     expect(apiClient.getExportUrl('sess/1', true)).toBe(
       '/api/sessions/sess%2F1/export?redactPaths=true',
     );

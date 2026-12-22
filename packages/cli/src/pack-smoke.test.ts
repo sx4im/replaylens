@@ -139,6 +139,7 @@ describe('packed tarball npx smoke test', () => {
     for (const file of ['skills/replaylens/SKILL.md', 'commands/check.md']) {
       const instructions = await readFile(path.join(repoRoot, file), 'utf8');
       expect(instructions, file).toContain(`--package=${archive} replaylens`);
+      expect(instructions, file).toContain(`--ignore-scripts replaylens@${CORE_VERSION}`);
       expect(instructions, file).toContain('replaylens check --demo --json');
     }
   });
@@ -183,6 +184,7 @@ describe('packed tarball npx smoke test', () => {
     expect(indexDts).toContain('inspectSession');
     expect(indexDts).toContain('analyzeSession');
     expect(indexDts).toContain('exportSessionHtml');
+    expect(indexDts).toContain('exportSummaryHtml');
     expect(indexDts).toContain('createReplayLensServer');
 
     // Type-check a real ESM consumer without any workspace aliases or skipLibCheck.
@@ -190,9 +192,10 @@ describe('packed tarball npx smoke test', () => {
     await writeFile(
       consumerTypes,
       [
-        "import { analyzeSession, discoverSessions, type SessionRef } from 'replaylens';",
+        "import { analyzeSession, discoverSessions, exportSummaryHtml, type SessionRef, type SummaryHtmlResult } from 'replaylens';",
         'const sessions: SessionRef[] = await discoverSessions();',
         "if (sessions[0]) await analyzeSession(sessions[0], { failOn: 'warning' });",
+        'if (sessions[0]) { const summary: SummaryHtmlResult = await exportSummaryHtml(sessions[0]); }',
       ].join('\n'),
     );
     const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
@@ -283,7 +286,7 @@ describe('packed tarball npx smoke test', () => {
     await writeFile(
       consumerScript,
       [
-        "import { discoverSessions, inspectSession, analyzeSession, exportSessionHtml, createReplayLensServer } from 'replaylens';",
+        "import { discoverSessions, inspectSession, analyzeSession, exportSessionHtml, exportSummaryHtml, createReplayLensServer } from 'replaylens';",
         `const dir = ${JSON.stringify(fixturesDir)};`,
         'const refs = await discoverSessions({ dir });',
         "const small = refs.find((r) => r.id === 'small-session');",
@@ -291,6 +294,8 @@ describe('packed tarball npx smoke test', () => {
         'const inspected = await inspectSession(small);',
         'const analysis = await analyzeSession(small);',
         'const exported = await exportSessionHtml(small, { redactPaths: true });',
+        'const summary = await exportSummaryHtml(small);',
+        "if (summary.html.includes(small.id) || !summary.html.includes('Session summary')) throw new Error('Invalid summary');",
         'const srv = await createReplayLensServer({ port: 0, dir });',
         'const res = await fetch(`${srv.url}/api/health`);',
         'const health = await res.json();',

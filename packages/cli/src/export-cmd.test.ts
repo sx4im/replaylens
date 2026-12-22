@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { exportSessionHtml } from './api.js';
+import { exportSessionHtml, exportSummaryHtml } from './api.js';
 import { runCli } from './cli.js';
 
 const fixturesDir = path.resolve(
@@ -12,6 +12,45 @@ const fixturesDir = path.resolve(
 );
 
 describe('CLI export command (T-060, T-061)', () => {
+  it('excludes prompts, malformed rows and identifiers from CLI and API summaries', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-summary-'));
+    const marker = 'sensitive_marker';
+    const source = path.join(dir, marker + '.jsonl');
+    const output = path.join(dir, 'summary.html');
+    const record =
+      JSON.stringify({
+        type: 'user',
+        cwd: '/work/' + marker,
+        uuid: marker,
+        message: { role: 'user', content: marker },
+      }) +
+      '\ninvalid-' +
+      marker;
+    try {
+      await writeFile(source, record);
+      const result = await exportSummaryHtml(source);
+      expect(Object.keys(result).sort()).toEqual(['byteLength', 'filename', 'html']);
+      expect(JSON.stringify(result)).not.toContain(marker);
+      expect(result.html).toContain('<dt>Steps</dt><dd>2</dd>');
+      expect(result.html).toContain('<dt>Unknown steps</dt><dd>1</dd>');
+      const stdout: string[] = [],
+        stderr: string[] = [];
+      const code = await runCli(['export', source, '--summary-only', '--out', output], {
+        stdout: (text) => stdout.push(text),
+        stderr: (text) => stderr.push(text),
+      });
+      expect(code).toBe(0);
+      expect(stdout.join('')).toContain('summary');
+      expect(stdout.join('')).not.toContain(marker);
+      expect(stderr.join('')).not.toContain('contain source code');
+      expect(await readFile(output, 'utf8')).toBe(result.html);
+      await expect(exportSummaryHtml(source, { outPath: source })).rejects.toThrow(/session log/);
+      expect(await readFile(source, 'utf8')).toBe(record);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('warns when preserving a malformed record exceeds the requested HTML size', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-budget-'));
     const source = path.join(dir, 'malformed.jsonl');

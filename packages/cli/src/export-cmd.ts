@@ -1,19 +1,19 @@
 import path from 'node:path';
 import { EXPORT_PRIVACY_WARNING, getDefaultPricingTable, loadPricingTable } from '@replaylens/core';
-import { exportSessionHtml } from './api.js';
+import { exportSessionHtml, exportSummaryHtml } from './api.js';
 import type { CliRuntimeDeps, ExportCommand } from './cli.js';
 import { resolveSessionTarget } from './session-resolver.js';
 import { terminalLine } from './terminal.js';
 
 /**
  * Executes `replaylens export <session> --out <file>` end-to-end.
- * Always prints {@link EXPORT_PRIVACY_WARNING} to stderr before writing.
+ * Warns about transcript content before writing any replay.
  */
 export async function executeExportCommand(
   cmd: ExportCommand,
   io: Pick<CliRuntimeDeps, 'stdout' | 'stderr'>,
 ): Promise<number> {
-  io.stderr(`${EXPORT_PRIVACY_WARNING}\n`);
+  if (!cmd.summaryOnly) io.stderr(`${EXPORT_PRIVACY_WARNING}\n`);
 
   let ref;
   try {
@@ -48,6 +48,13 @@ export async function executeExportCommand(
   const outAbs = path.resolve(cmd.outPath);
   let result;
   try {
+    if (cmd.summaryOnly) {
+      const summary = await exportSummaryHtml(ref, { pricingTable, outPath: outAbs });
+      io.stdout(
+        `Exported summary only -> ${terminalLine(outAbs)} (${(summary.byteLength / 1024).toFixed(1)} KB)\n`,
+      );
+      return 0;
+    }
     result = await exportSessionHtml(ref, {
       pricingTable,
       redactPaths: cmd.redactPaths,

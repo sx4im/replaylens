@@ -227,6 +227,24 @@ describe('ReplayLens local server and REST API', () => {
     expect(stepDetail.step.output).toContain('Exit code 1');
     expect(stepDetail.step.raw).toBeDefined();
 
+    // Summary uses a distinct URL so it cannot silently fall back to a replay.
+    const summaryDownload = await rawRequest(
+      srv.port,
+      '/api/sessions/small-session/export/summary?redactPaths=false',
+    );
+    expect(summaryDownload.statusCode).toBe(200);
+    expect(summaryDownload.headers['content-disposition']).toBe(
+      'attachment; filename="replaylens-summary.html"',
+    );
+    expect(summaryDownload.headers['cache-control']).toBe('no-store');
+    expect(summaryDownload.body).toContain('Session summary');
+    expect(summaryDownload.body).not.toMatch(
+      /small-session|demo-app|pnpm test|greet\.test|<script/,
+    );
+    expect(
+      (await rawRequest(srv.port, '/api/sessions/no-such-session/export/summary')).statusCode,
+    ).toBe(404);
+
     // HTML export endpoint (default redacted + full)
     const exportRedacted = await rawRequest(srv.port, '/api/sessions/small-session/export');
     expect(exportRedacted.statusCode).toBe(200);

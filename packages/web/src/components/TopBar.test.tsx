@@ -27,7 +27,7 @@ function makeSession(adapter: string): SessionSummary {
 describe('TopBar', () => {
   afterEach(cleanup);
 
-  it('warns about secrets in both export modes and returns keyboard focus on Escape', () => {
+  it('offers a summary first, warns about both replays and wraps keyboard navigation', () => {
     render(
       <TopBar
         session={makeSession('codex')}
@@ -38,10 +38,17 @@ describe('TopBar', () => {
         onToggleTheme={vi.fn()}
       />,
     );
-    const trigger = screen.getByRole('button', { name: 'Export HTML replay' });
+    const trigger = screen.getByRole('button', { name: 'Export HTML summary or replay' });
     fireEvent.click(trigger);
+    const summary = screen.getByRole('menuitem', { name: /^Export summary only/ });
     const redacted = screen.getByRole('menuitem', { name: /redact/i });
     const full = screen.getByRole('menuitem', { name: /full/i });
+    expect(screen.getAllByRole('menuitem')).toEqual([summary, redacted, full]);
+    expect(summary).toHaveAttribute('href', '/api/sessions/sess-codex/export/summary');
+    expect(summary).toHaveAttribute('download');
+    expect(summary).toHaveAccessibleName(
+      'Export summary only Counts, tokens and estimated costs without transcript text',
+    );
     expect(redacted).toHaveAttribute(
       'href',
       '/api/sessions/sess-codex/export?redactPaths=true&redactSecrets=1',
@@ -50,10 +57,28 @@ describe('TopBar', () => {
     for (const link of [redacted, full]) {
       expect(link).toHaveAccessibleDescription(/secrets/i);
     }
+    expect(summary).toHaveFocus();
+    fireEvent.keyDown(summary, { key: 'ArrowDown' });
     expect(redacted).toHaveFocus();
     fireEvent.keyDown(redacted, { key: 'ArrowDown' });
     expect(full).toHaveFocus();
-    fireEvent.keyDown(full, { key: 'Escape' });
+    fireEvent.keyDown(full, { key: 'ArrowDown' });
+    expect(summary).toHaveFocus();
+    fireEvent.keyDown(summary, { key: 'ArrowUp' });
+    expect(full).toHaveFocus();
+    fireEvent.keyDown(full, { key: 'ArrowUp' });
+    expect(redacted).toHaveFocus();
+    fireEvent.keyDown(redacted, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(trigger);
+    const reopenedSummary = screen.getByRole('menuitem', { name: /^Export summary only/ });
+    const download = vi.fn((event: Event) => event.preventDefault());
+    reopenedSummary.addEventListener('click', download);
+    fireEvent.keyDown(reopenedSummary, { key: ' ' });
+    expect(download).toHaveBeenCalledOnce();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
