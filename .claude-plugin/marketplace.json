@@ -5,13 +5,13 @@
     "url": "https://github.com/sx4im"
   },
   "metadata": {
-    "description": "Local session replay, file history and token usage for Claude Code and OpenAI Codex CLI.",
+    "description": "Local replay and token usage for Claude Code, Codex CLI and OpenCode exports.",
     "version": "0.3.0"
   },
   "plugins": [
     {
       "name": "replaylens",
-      "description": "Local session viewer for Claude Code and OpenAI Codex CLI. Replay JSONL logs, inspect file diffs, find token waste and export offline HTML.",
+      "description": "Local session viewer for Claude Code, OpenAI Codex CLI and OpenCode exports. Replay tool calls, inspect file diffs and find token waste.",
       "source": "./"
     }
   ]

@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Install the skill for OpenCode, Claude Code and Codex in one command. The skill can run the demo without a separate global CLI install. See the [integration guide](https://github.com/sx4im/replaylens/blob/v0.3.0/docs/plugins.md#install-the-skill).
+
+  ```bash
+  npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
+  ```
+
+- Inspect a saved OpenCode session export with `replaylens ./opencode.json` or pipe one to `replaylens check - --json`. OpenCode imports stay separate from automatic Claude Code and Codex discovery.
 - Run `replaylens check --demo --json` to try the 15-step sample without opening personal logs. Add `--fail-on warning` to exercise a failing gate.
 - Print the bundled USD table with `replaylens pricing --print`. [Pricing overrides](https://github.com/sx4im/replaylens/blob/v0.3.0/docs/pricing.md) support long-context tiers. The table now covers 48 model IDs.
 - Add `--redact-secrets` to a CLI export or `redactSecrets: true` in Node. The inspector's redacted download now requests both credential and path masking. **Review every replay before sharing.** [Masking has limits](https://github.com/sx4im/replaylens/blob/v0.3.0/docs/export-budget.md).
@@ -15,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
-- Protect source logs from accidental overwrites. Reject JSONL destinations, symlinks and source aliases. Write exports atomically and limit permissions on POSIX.
+- Protect source logs from accidental overwrites. Reject JSON and JSONL destinations, symlinks and source aliases. Write exports atomically and limit permissions on POSIX.
 - Preserve sessions with duplicate IDs, filter subagent logs correctly and prevent stale scans from replacing fresh results. Large sessions use less retained memory.
 - Count Claude usage once per record when message IDs are missing. Leave unknown built-in model variants unpriced. Track Codex file moves and deletions, literal edits and partial reads more accurately.
 - Reach steps past 50,000 in the inspector and 2,000 in standalone HTML. Improve keyboard navigation, mobile controls, contrast and diff scrubbing. Offline replays now restrict script execution to the bundled viewer.

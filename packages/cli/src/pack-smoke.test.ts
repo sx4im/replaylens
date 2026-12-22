@@ -128,6 +128,21 @@ describe('packed tarball npx smoke test', () => {
     }
   });
 
+  it('keeps the three-agent installer and the CLI download in sync', async () => {
+    const install =
+      'npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex';
+    for (const file of ['README.md', 'docs/plugins.md']) {
+      expect(await readFile(path.join(repoRoot, file), 'utf8'), file).toContain(install);
+    }
+
+    const archive = `https://github.com/sx4im/replaylens/releases/download/v${CORE_VERSION}/replaylens-${CORE_VERSION}.tgz`;
+    for (const file of ['skills/replaylens/SKILL.md', 'commands/check.md']) {
+      const instructions = await readFile(path.join(repoRoot, file), 'utf8');
+      expect(instructions, file).toContain(`--package=${archive} replaylens`);
+      expect(instructions, file).toContain('replaylens check --demo --json');
+    }
+  });
+
   it('packs replaylens tarball with README/LICENSE/examples, runs via npx, and serves --dir and --demo', async () => {
     workDir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-pack-'));
     const packDir = path.join(workDir, 'pack');

@@ -5,8 +5,8 @@
 <h1 align="center">ReplayLens</h1>
 
 <p align="center">
-  A local session viewer for <strong>Claude Code</strong> and <strong>OpenAI Codex CLI</strong>.<br>
-  Follow tool calls, replay file changes and find token waste in JSONL logs.
+  A local session viewer for <strong>Claude Code</strong>, <strong>OpenAI Codex CLI</strong> and <strong>OpenCode</strong>.<br>
+  Follow tool calls, replay file changes and find token waste in JSONL logs and OpenCode exports.
 </p>
 
 <p align="center">
@@ -16,6 +16,16 @@
   <a href="https://github.com/sx4im/replaylens/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT license" /></a>
   <a href="https://github.com/sx4im/replaylens/blob/main/packages/cli/package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node.js 20 or later" /></a>
 </p>
+
+## Install in OpenCode, Claude Code and Codex
+
+Run this once in a terminal to add the ReplayLens skill to all three agents for your user account. The [Skills CLI](https://github.com/vercel-labs/skills) requires Git and Node.js 22.20 or later.
+
+```bash
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
+```
+
+Reopen your agent and ask **“Use ReplayLens to check the demo for token waste.”** The skill can fetch the CLI on first use. No separate plugin install is required. The agent can see check results. [Agent-specific commands and project-only setup](docs/plugins.md#install-the-skill).
 
 ## Try the demo
 
@@ -29,18 +39,24 @@ Open **Fix invoice discount edge case** and press `3`. The agent read the same f
 
 ![ReplayLens demo showing a tool call timeline, file diff and findings for the invoice discount fix](docs/assets/demo.gif)
 
-[Inspect your logs](#install) · [Check in CI](#check-a-session-in-ci) · [Export HTML](#export-an-offline-replay) · [Plugin and skill](#plugins-and-agent-skills) · [Node API](#programmatic-api) · [CLI reference](#cli-reference)
+[Inspect your logs](#install) · [Check in CI](#check-a-session-in-ci) · [Export HTML](#export-an-offline-replay) · [Claude Code plugin](#claude-code-plugin) · [Node API](#programmatic-api) · [CLI reference](#cli-reference)
 
 ## Install
 
-Run `npx replaylens@latest` to discover local sessions, or install the CLI for repeated use.
+With Node.js 20 or later, run the pinned v0.3.0 CLI from GitHub in one command. This opens the bundled demo. Replace `--demo` with a file name to inspect a session.
+
+```bash
+npx --yes --allow-remote=root --ignore-scripts --package=https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz replaylens --demo
+```
+
+For repeated use, install the latest npm release. OpenCode imports and the new checks require version 0.3.0 or later.
 
 ```bash
 npm install -g replaylens
 replaylens
 ```
 
-For a pinned build, download the [v0.3.0 package](https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz) and run `npm install -g ./replaylens-0.3.0.tgz` from the download directory.
+You can also download the [v0.3.0 package](https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz) and run `npm install -g ./replaylens-0.3.0.tgz` from the download directory.
 
 **Check `replaylens --version` before using `check --demo`.** Versions before 0.3.0 can select a real session for that command. The interactive `--demo` above uses the bundled example.
 
@@ -52,6 +68,7 @@ The inspector listens on `127.0.0.1`. ReplayLens opens logs read-only, never run
 replaylens --adapter codex
 replaylens --adapter claude-code
 replaylens path/to/session.jsonl
+replaylens path/to/opencode.json
 replaylens --dir ./transcripts --no-open --port 0
 replaylens check --latest
 replaylens check --adapter codex --latest --json
@@ -61,12 +78,23 @@ For a one-off run, `pnpm dlx replaylens --demo` and `bunx replaylens --demo` als
 
 ### Agent support
 
-| Session format                               | Default discovery                            | Custom location               |
-| -------------------------------------------- | -------------------------------------------- | ----------------------------- |
-| [Claude Code](docs/log-format.md)            | `~/.claude/projects`                         | `$CLAUDE_CONFIG_DIR/projects` |
-| [OpenAI Codex CLI](docs/log-format-codex.md) | `~/.codex/sessions`, including dated folders | `$CODEX_HOME/sessions`        |
+| Session format                               | Default discovery                            | Custom location                                      |
+| -------------------------------------------- | -------------------------------------------- | ---------------------------------------------------- |
+| [Claude Code](docs/log-format.md)            | `~/.claude/projects`                         | `$CLAUDE_CONFIG_DIR/projects`                        |
+| [OpenAI Codex CLI](docs/log-format-codex.md) | `~/.codex/sessions`, including dated folders | `$CODEX_HOME/sessions`                               |
+| [OpenCode](docs/log-format-opencode.md)      | Explicit import only                         | `replaylens ./opencode.json` or `replaylens check -` |
 
-Use `--dir` for a directory with both formats. Use `--include-sidechains` to include subagent logs. When two files share a session ID, later paths get a suffix such as `~2`. For a repeatable check, pass the exact file path.
+Use `--dir` for a directory with both JSONL formats. Use `--include-sidechains` to include subagent logs. When two files share a session ID, later paths get a suffix such as `~2`. For a repeatable check, pass the exact file path.
+
+### Check an OpenCode session
+
+Choose a session ID with `opencode session list`. Replace `ses_example` with that ID to pass the export directly to a check without saving another copy.
+
+```bash
+opencode export ses_example | replaylens check - --json
+```
+
+For the interactive timeline, open a saved OpenCode export with `replaylens ./opencode.json`. ReplayLens accepts a single JSON session up to 128 MiB. It does not scan JSON files or open the OpenCode database. [Export format and CLI versions](docs/log-format-opencode.md).
 
 ## Features
 
@@ -104,21 +132,15 @@ Open `replay.html` in a browser with the server stopped. The timeline, findings 
 
 **Review the file before sharing it.** Path redaction masks recognized project and home directories. Secret masking looks for common AWS, GitHub, OpenAI, Anthropic and Bearer token patterns. Prompts, code, paths and other sensitive data can remain. Neither option is enabled by default in the CLI. The inspector's **Export HTML (Redacted)** applies both.
 
-## Plugins and agent skills
+## Claude Code plugin
 
-Install the ReplayLens skill for Codex and Claude Code in the current project.
-
-```bash
-npx skills add sx4im/replaylens --skill replaylens --agent codex claude-code
-```
-
-Or install the Claude Code plugin inside Claude Code.
+If you prefer the namespaced `/replaylens:check` command, install the plugin inside Claude Code. It includes the skill.
 
 ```text
 /plugin install replaylens --marketplace sx4im/replaylens
 ```
 
-Run `/replaylens:check` or ask your agent to check the latest Codex session for token waste. The agent can see the report. [Plugin setup, skill scopes and manual installation](docs/plugins.md) cover other configurations.
+Try `/replaylens:check --demo`. See [plugin setup and skill scopes](docs/plugins.md) for more options.
 
 ## Programmatic API
 
@@ -153,20 +175,20 @@ await exportSessionHtml(file, {
 
 ## CLI reference
 
-| Command or flag                                  | Behavior                                                                            |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `replaylens [file.jsonl]`                        | Open one log or discover local sessions.                                            |
-| `--demo`                                         | Use only the bundled example in the inspector or `check`.                           |
-| `--adapter all\|claude-code\|codex`              | Select a reader. Defaults to `all`.                                                 |
-| `-d, --dir <path>` · `--include-sidechains`      | Override discovery or include subagent sessions.                                    |
-| `-p, --port <number>` · `--no-open`              | Default port is `7420` with fallback if busy. Use `0` for a free port.              |
-| `check [id-or-file]` · `--latest`                | Analyze a session. The most recently modified log is the default.                   |
-| `--json` · `--fail-on high\|warning\|info`       | Write a machine-readable report or set a failure threshold.                         |
-| `pricing --print` · `--pricing <file>`           | Print the built-in table or supply [custom model prices](docs/pricing.md).          |
-| `export <id-or-file> -o <file>`                  | Write standalone HTML. `--out` also works.                                          |
-| `--redact-paths` · `--redact-secrets`            | Request each export filter independently.                                           |
-| `--max-output-bytes <n>` · `--max-export-mb <n>` | Adjust the 16 KiB per-field limit and 5 MiB [export budget](docs/export-budget.md). |
-| `-h, --help` · `-v, --version`                   | Show usage or version.                                                              |
+| Command or flag                                    | Behavior                                                                            |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `replaylens [file.jsonl]` · `replaylens file.json` | Open one log or discover local sessions.                                            |
+| `--demo`                                           | Use only the bundled example in the inspector or `check`.                           |
+| `--adapter all\|claude-code\|codex\|opencode`      | Select a reader. OpenCode requires a file or pipe.                                  |
+| `-d, --dir <path>` · `--include-sidechains`        | Override discovery or include subagent sessions.                                    |
+| `-p, --port <number>` · `--no-open`                | Default port is `7420` with fallback if busy. Use `0` for a free port.              |
+| `check [id-or-file]` · `--latest` · `check -`      | Check the latest JSONL by default or read an OpenCode export with `-`.              |
+| `--json` · `--fail-on high\|warning\|info`         | Write a machine-readable report or set a failure threshold.                         |
+| `pricing --print` · `--pricing <file>`             | Print the built-in table or supply [custom model prices](docs/pricing.md).          |
+| `export <id-or-file> -o <file>`                    | Write standalone HTML. `--out` also works.                                          |
+| `--redact-paths` · `--redact-secrets`              | Request each export filter independently.                                           |
+| `--max-output-bytes <n>` · `--max-export-mb <n>`   | Adjust the 16 KiB per-field limit and 5 MiB [export budget](docs/export-budget.md). |
+| `-h, --help` · `-v, --version`                     | Show usage or version.                                                              |
 
 Costs are estimates based on recorded usage and bundled USD rates. Missing model prices appear as `N/A`. A trailing `+` means some usage was unpriced. [Pricing assumptions and sources](docs/pricing.md).
 

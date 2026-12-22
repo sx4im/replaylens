@@ -1,6 +1,6 @@
 # ReplayLens integrations
 
-ReplayLens reads Claude Code and OpenAI Codex CLI transcripts locally. Installing the package, plugin or skill requires a download. An agent running a check can see its output. Keep reports private and use the demo for a first run.
+ReplayLens reads Claude Code and OpenAI Codex CLI logs and [OpenCode session exports](log-format-opencode.md) locally. Installing the package, plugin or skill requires a download. An agent running a check can see its output. Keep reports private and use the demo for a first run.
 
 ## Claude Code plugin
 
@@ -21,15 +21,25 @@ Run `/replaylens:check --demo` for the bundled example or `/replaylens:check --a
 
 ## Install the skill
 
-Use the [Skills CLI](https://github.com/vercel-labs/skills) with Git and Node.js 20 or later. This command installs the skill for two agents in the current project.
+Run one command in your terminal for OpenCode, Claude Code and Codex. Use Git and Node.js 22.20 or later for the [Skills CLI](https://github.com/vercel-labs/skills). The ReplayLens CLI itself supports Node.js 20 and later.
 
 ```bash
-npx skills add sx4im/replaylens --skill replaylens --agent codex claude-code
+npx --yes skills add sx4im/replaylens --skill replaylens -g -y --agent opencode claude-code codex
 ```
 
-Keep only the agent names you use. Add `-g` for a user-wide install or `-y` to accept the installation prompts. A quoted `--agent '*'` selects every supported agent and can create directories for agents you have never installed. The **agent running the skill** and the **format of the log** are separate choices. For instance, Codex can inspect a Claude Code transcript.
+The first `--yes` lets npx fetch the installer. `-g` installs for your user and `-y` accepts the installer prompts. Omit `-g` to limit installation to the current project. Keep only the agent names you use. The skill uses an installed ReplayLens 0.3.0 or later. With permission, it can run the [pinned GitHub package](https://github.com/sx4im/replaylens/releases/download/v0.3.0/replaylens-0.3.0.tgz) through npx on first use. Its [npm download setting](https://docs.npmjs.com/cli/using-npm/config/#allow-remote) applies to that command only. It disables install scripts.
 
-To install manually from a checkout, copy the `skills/replaylens` directory to `.agents/skills/replaylens` in your project or `~/.agents/skills/replaylens` in your home directory. Reopen the agent, then ask “Use ReplayLens to check the demo for token waste.”
+Restart the client and ask “Use ReplayLens to check the demo for token waste.” You can also select the skill directly.
+
+| Client                                                   | How to invoke or verify the skill                                                                                       |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [OpenCode](https://opencode.ai/docs/skills/)             | Ask “Use the replaylens skill to check the demo.” Run `opencode debug skill` in a terminal to inspect available skills. |
+| [Claude Code](https://code.claude.com/docs/en/skills)    | Type `/replaylens check the demo`. The separate marketplace plugin provides `/replaylens:check --demo`.                 |
+| [Codex CLI](https://learn.chatgpt.com/docs/build-skills) | Type `$replaylens check the demo` or select it from `/skills`.                                                          |
+
+The installer puts the skill under `~/.agents/skills/replaylens` for OpenCode and Codex and links it under `~/.claude/skills/replaylens` for Claude Code. For a manual install, copy the `skills/replaylens` directory from this repository to those locations. Check for an existing copy first.
+
+Any of the three clients can inspect either JSONL format or an explicit [OpenCode JSON export](log-format-opencode.md). Try “Check my latest Codex session for repeated reads” or “Use ReplayLens to inspect this Claude Code log” with a path. For OpenCode, supply the session ID or export path, or ask for the latest OpenCode session. The skill can pipe an export from the OpenCode CLI into ReplayLens without creating a copy on disk. ReplayLens never opens the OpenCode database.
 
 ## CI checks
 

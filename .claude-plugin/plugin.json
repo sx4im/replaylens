@@ -1,7 +1,7 @@
 {
   "name": "replaylens",
   "version": "0.3.0",
-  "description": "Local session viewer for Claude Code and OpenAI Codex CLI. Replay JSONL logs, inspect file diffs, find token waste and export offline HTML.",
+  "description": "Local session viewer for Claude Code, OpenAI Codex CLI and OpenCode exports. Replay tool calls, inspect file diffs and find token waste.",
   "author": {
     "name": "Saim",
     "url": "https://github.com/sx4im"
@@ -22,7 +22,9 @@
     "session-replay",
     "session-viewer",
     "codex-cli",
-    "jsonl"
+    "jsonl",
+    "opencode",
+    "agent-skills"
   ],
   "commands": "./commands",
   "skills": "./skills"

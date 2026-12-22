@@ -7,7 +7,7 @@ Use [Semantic Versioning](https://semver.org/). Maintainers publish the npm pack
 1. Start from an up-to-date `main`. Check the latest CI matrix, `npm whoami` and GitHub access before releasing. Use the pinned pnpm version.
 2. Set the same version in the root, core, web and CLI `package.json` files, `CORE_VERSION` in `packages/core/src/version.ts`, `.claude-plugin/plugin.json` and `metadata.version` in `.claude-plugin/marketplace.json`. The packed CLI test checks all six manifests against core.
 3. Add a `## [x.y.z] - YYYY-MM-DD` entry to [CHANGELOG.md](../CHANGELOG.md). Use absolute links that work in both the npm README and the GitHub release notes.
-4. Run the local gates and inspect the generated `packages/cli/RELEASE_NOTES.md` and `packages/cli/README.md`. Keep those generated copies out of Git.
+4. Run the local gates and inspect the generated `packages/cli/RELEASE_NOTES.md` and `packages/cli/README.md`. Keep those generated copies out of Git. Check the fallback package URLs in `skills/replaylens/SKILL.md` and `commands/check.md` against the new version.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -39,4 +39,4 @@ git tag -a "v$version" -m "Release v$version"
 git push origin "v$version"
 ```
 
-Check the GitHub workflow result, release notes and `replaylens-x.y.z.tgz` asset. Verify `npm view replaylens@latest version` and install each public artifact in a clean temporary project. Run `replaylens --version` and `replaylens check --demo --json`. Confirm that the GitHub plugin manifest and skill match the release. Never republish an existing version or move a public tag.
+Check the GitHub workflow result, release notes and `replaylens-x.y.z.tgz` asset. Verify `npm view replaylens@latest version` and install each public artifact in a clean temporary project. Run `replaylens --version` and `replaylens check --demo --json`. Confirm that the GitHub plugin manifest and skill match the release. Test the [single-command install](plugins.md#install-the-skill) in a clean profile. Check that all three agents can load the skill and run the demo with no other logs. Never republish an existing version or move a public tag.
