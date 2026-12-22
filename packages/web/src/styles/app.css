@@ -54,7 +54,7 @@
   --accent-fg: #ffffff;
   --accent-soft: rgba(3, 105, 161, 0.1);
 
-  --sem-success: #047857;
+  --sem-success: #036d50;
   --sem-success-bg: rgba(4, 120, 87, 0.11);
   --sem-warn: #92400e;
   --sem-warn-bg: rgba(146, 64, 14, 0.11);
@@ -78,6 +78,14 @@ pre,
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Keep keyboard hints in sync with the shortcuts exposed to assistive technology. */
+@media (width >= 80rem) {
+  [role='tab'][aria-keyshortcuts]::after {
+    content: attr(aria-keyshortcuts);
+    @apply inline-flex items-center justify-center w-4 h-4 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[9px] font-mono text-[var(--text-muted)] leading-none ml-0.5;
+  }
 }
 
 .pressable {

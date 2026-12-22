@@ -108,7 +108,9 @@ function FindingCard({
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium text-[var(--text-primary)]">{finding.title}</h3>
+              <h2 className="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {finding.title}
+              </h2>
               <span
                 className={`h-5 inline-flex items-center px-1.5 rounded border text-[10px] font-mono uppercase whitespace-nowrap ${meta.badgeClass}`}
               >
@@ -118,7 +120,9 @@ function FindingCard({
                 {finding.detectorId}
               </span>
             </div>
-            <p className="text-xs text-[var(--text-secondary)] mt-1">{finding.description}</p>
+            <p className="text-xs text-[var(--text-secondary)] mt-1 [overflow-wrap:anywhere]">
+              {finding.description}
+            </p>
           </div>
         </div>
 
@@ -303,7 +307,7 @@ export function FindingsView({
         <div
           role="group"
           aria-label="Filter findings by severity"
-          className="flex items-center gap-1"
+          className="flex flex-wrap items-center gap-1"
         >
           {(['all', 'high', 'warning', 'info'] as const).map((level) => {
             const count = level === 'all' ? summary.totalFindings : summary.bySeverity[level];
@@ -314,7 +318,7 @@ export function FindingsView({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSeverityFilter(level)}
-                className={`pressable h-6 px-2 rounded text-[11px] font-mono tabular-nums cursor-pointer border whitespace-nowrap ${
+                className={`pressable h-6 px-1 sm:px-2 rounded text-[11px] font-mono tabular-nums cursor-pointer border whitespace-nowrap ${
                   active
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40'
                     : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'

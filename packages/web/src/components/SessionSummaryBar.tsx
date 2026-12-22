@@ -16,7 +16,7 @@ export function SessionSummaryBar({ detail, onOpenFindings }: SessionSummaryBarP
     <div
       role="region"
       aria-label="Session summary metrics"
-      className="min-h-[34px] border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono shrink-0"
+      className="min-h-[34px] border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono shrink-0 max-sm:[&>span]:hidden"
     >
       <div className="flex items-center gap-1.5 whitespace-nowrap">
         <span className="text-[var(--text-muted)]">steps</span>
@@ -79,16 +79,19 @@ export function SessionSummaryBar({ detail, onOpenFindings }: SessionSummaryBarP
         <button
           type="button"
           onClick={onOpenFindings}
-          className="pressable ml-auto inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded border border-[var(--sem-warn)]/30 bg-[var(--sem-warn-bg)] text-[var(--sem-warn)] hover:opacity-90 cursor-pointer whitespace-nowrap"
+          className="pressable col-span-2 sm:ml-auto inline-flex items-center max-w-full gap-1.5 px-1.5 sm:px-2.5 py-0.5 rounded border border-[var(--sem-warn)]/30 bg-[var(--sem-warn-bg)] text-[var(--sem-warn)] hover:border-[var(--sem-warn)] cursor-pointer text-[11px] sm:text-xs text-left"
         >
           <WarningCircle size={13} className="shrink-0" aria-hidden="true" />
-          <span className="tabular-nums font-medium">
+          <span className="tabular-nums font-medium shrink-0">
             {findingCount} {findingCount === 1 ? 'finding' : 'findings'}
           </span>
           {wasteTokTotal > 0 ? (
-            <span className="tabular-nums opacity-90">
-              · est. waste {formatTokens(wasteTokTotal)} tok /{' '}
-              {formatCost(wastedCostUsd, hasUnknownWasteCost)}
+            <span className="tabular-nums">
+              <span className="max-sm:sr-only">· est. waste </span>
+              <span className="sm:hidden" aria-hidden="true">
+                · ~
+              </span>
+              {formatTokens(wasteTokTotal)} tok / {formatCost(wastedCostUsd, hasUnknownWasteCost)}
             </span>
           ) : null}
         </button>

@@ -1,5 +1,5 @@
 import { ArrowClockwise, CaretLeft, CaretRight, Warning } from '@phosphor-icons/react';
-import { useEffect, useReducer } from 'react';
+import { useEffect, useMemo, useReducer } from 'react';
 import { apiClient } from '../api/client.js';
 import { isEditableTarget } from '../hooks/useKeyboardNav.js';
 import {
@@ -28,6 +28,20 @@ export function DiffScrubber({
     undefined,
     createInitialDiffScrubberState,
   );
+
+  // Index mutations once per overview instead of scanning every edit for every file on each scrub.
+  const mutationStats = useMemo(() => {
+    const byFile = new Map<string, { count: number; partial: boolean }>();
+    if (state.overview.status === 'ready') {
+      for (const { filePath, partial } of state.overview.data.mutations) {
+        const stats = byFile.get(filePath) ?? { count: 0, partial: false };
+        stats.count++;
+        stats.partial ||= !!partial;
+        byFile.set(filePath, stats);
+      }
+    }
+    return byFile;
+  }, [state.overview]);
 
   // A null session pauses reads while the server rescans the session.
   useEffect(() => {
@@ -155,7 +169,7 @@ export function DiffScrubber({
             className="pressable h-7 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
           >
             <CaretLeft size={13} aria-hidden="true" />
-            <span>Prev</span>
+            <span>Previous</span>
           </button>
           <button
             type="button"
@@ -254,14 +268,14 @@ export function DiffScrubber({
           </div>
           <ul className="divide-y divide-[var(--border-subtle)]">
             {overview.files.map((fp) => {
-              const muts = overview.mutations.filter((m) => m.filePath === fp);
-              const hasPartial = muts.some((m) => m.partial);
+              const stats = mutationStats.get(fp);
               const active = fp === state.selectedFile;
               return (
                 <li key={fp}>
                   <button
                     type="button"
                     onClick={() => dispatch({ type: 'SELECT_FILE', filePath: fp })}
+                    aria-pressed={active}
                     title={fp}
                     className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 cursor-pointer ${
                       active
@@ -278,16 +292,16 @@ export function DiffScrubber({
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      {hasPartial ? (
+                      {stats?.partial ? (
                         <Warning
                           size={12}
                           className="text-[var(--sem-warn)]"
                           aria-label="Partial reconstruction"
                         />
                       ) : null}
-                      {muts.length > 0 ? (
+                      {stats ? (
                         <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                          {muts.length}
+                          {stats.count}
                         </span>
                       ) : null}
                     </div>

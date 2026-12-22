@@ -290,7 +290,7 @@ export function SessionList({
             <code className="font-mono text-[var(--text-primary)]">~/.codex/sessions</code> by
             default. Point it at a custom folder with:
           </p>
-          <pre className="inline-block mt-2 px-3 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--accent)]">
+          <pre className="inline-block max-w-full whitespace-pre-wrap mt-2 px-3 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--accent)]">
             npx replaylens --dir /path/to/sessions
           </pre>
         </div>
@@ -300,8 +300,8 @@ export function SessionList({
         </div>
       ) : (
         <div className="border border-[var(--border-subtle)] rounded-md overflow-x-auto bg-[var(--bg-panel)]">
-          <table className="w-full text-left border-collapse">
-            <thead>
+          <table className="w-full text-left border-collapse max-lg:block">
+            <thead className="max-lg:sr-only">
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-mono uppercase tracking-wider text-[var(--text-secondary)]">
                 <th className="py-2.5 px-3 font-medium">Project / Session</th>
                 <th className="py-2.5 px-3 font-medium">Started</th>
@@ -312,34 +312,31 @@ export function SessionList({
                 <th className="py-2.5 px-3 font-medium text-right">Findings</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
+            <tbody className="divide-y divide-[var(--border-subtle)] max-lg:block">
               {visibleSessions.map((session) => {
                 const tokTotal = totalTokens(session.totals.usage);
                 return (
                   <tr
                     key={session.id}
                     onClick={() => onSelectSession(session.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectSession(session.id);
-                      }
-                    }}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`Open ${session.title ?? session.id} · ${session.projectName} · ${formatAdapterLabel(session.adapter)}`}
-                    className="hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:bg-[var(--bg-selected)]"
+                    className="hover:bg-[var(--bg-hover)] cursor-pointer focus-within:bg-[var(--bg-selected)] max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-1.5 max-lg:p-3 max-lg:[&>td]:p-0"
                   >
-                    <td className="py-2.5 px-3 max-w-md">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <td className="py-2.5 px-3 max-w-md max-lg:max-w-full max-lg:basis-full min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 max-sm:flex-wrap">
                         <AdapterBadge adapter={session.adapter} />
-                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                        <button
+                          type="button"
+                          aria-label={`Open ${session.title ?? session.id} · ${session.projectName} · ${formatAdapterLabel(session.adapter)}`}
+                          className="cursor-pointer text-left text-xs font-semibold text-[var(--text-primary)] truncate max-sm:order-first max-sm:w-full"
+                        >
                           {session.title ?? session.id}
-                        </span>
+                        </button>
                         {session.gitBranch ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)] shrink-0">
-                            <GitBranch size={10} aria-hidden="true" />
-                            {session.gitBranch}
+                          <span className="inline-flex max-w-[55%] items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)] shrink-0">
+                            <GitBranch size={10} className="shrink-0" aria-hidden="true" />
+                            <span className="truncate" title={session.gitBranch}>
+                              {session.gitBranch}
+                            </span>
                           </span>
                         ) : null}
                       </div>
@@ -358,9 +355,11 @@ export function SessionList({
                     </td>
                     <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-primary)]">
                       {session.totals.steps.toLocaleString()}
+                      <span className="lg:hidden"> steps</span>
                     </td>
                     <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-secondary)]">
                       {formatTokens(tokTotal)}
+                      <span className="lg:hidden"> tok</span>
                     </td>
                     <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-right text-[var(--text-primary)] whitespace-nowrap">
                       {formatCost(session.totals.costUsd, session.totals.hasUnknownModelCost)}
@@ -374,6 +373,10 @@ export function SessionList({
                       ) : (
                         <span className="text-[var(--text-muted)]">0</span>
                       )}
+                      <span className="lg:hidden">
+                        {' '}
+                        {session.findingCount === 1 ? 'finding' : 'findings'}
+                      </span>
                     </td>
                   </tr>
                 );

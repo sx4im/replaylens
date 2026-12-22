@@ -53,10 +53,21 @@ function isOnlyStepChange(prev: AppRoute, next: AppRoute): boolean {
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(readInitialTheme);
+  // Match Tailwind's md breakpoint. A single panel owns the tabs and expensive raw output.
+  const narrowScreen = useMemo(() => window.matchMedia?.('(width < 48rem)'), []);
+  const [narrow, setNarrow] = useState(narrowScreen?.matches ?? false);
+  useEffect(() => {
+    if (!narrowScreen) return;
+    const onChange = () => setNarrow(narrowScreen.matches);
+    narrowScreen.addEventListener('change', onChange);
+    return () => narrowScreen.removeEventListener('change', onChange);
+  }, [narrowScreen]);
   const [state, dispatch] = useReducer(inspectorReducer, undefined, () =>
     createInitialInspectorState(parseRoute(window.location.pathname, window.location.search)),
   );
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const detailPaneRef = useRef<HTMLDivElement | null>(null);
   const prevRouteRef = useRef<AppRoute>(state.route);
 
   const pushRoute = useCallback((next: AppRoute) => {
@@ -129,6 +140,19 @@ export function App() {
 
   const activeSessionId = state.route.view === 'session' ? state.route.sessionId : null;
   const activeTab: InspectorTab = state.route.view === 'session' ? state.route.tab : 'timeline';
+  const drawerOpen =
+    narrow && activeTab === 'timeline' && state.mobileDetailOpen && !!state.selectedStepId;
+  const detailVisible = activeTab === 'timeline' && (!narrow || drawerOpen);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const pane = detailPaneRef.current;
+    pane?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body || pane?.contains(document.activeElement)) {
+        timelineRef.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [drawerOpen]);
 
   // Load session summary
   useEffect(() => {
@@ -158,12 +182,12 @@ export function App() {
     if (!loadedSessionId) return undefined;
     const ctrl = new AbortController();
     dispatch({ type: 'STEPS_LOAD' });
-    apiClient
-      .getSteps(
+    const getPage = (offset: number, limit: number) =>
+      apiClient.getSteps(
         loadedSessionId,
         {
-          offset: 0,
-          limit: 50_000,
+          offset,
+          limit,
           kinds: state.filters.kinds,
           file: state.filters.file || undefined,
           errorsOnly: state.filters.errorsOnly,
@@ -171,18 +195,40 @@ export function App() {
           q: state.debouncedQuery || undefined,
         },
         ctrl.signal,
-      )
-      .then((res) => {
-        if (!ctrl.signal.aborted)
-          dispatch({ type: 'STEPS_LOADED', items: res.steps, total: res.total });
-      })
-      .catch((err: unknown) => {
+      );
+    const loadSteps = async () => {
+      // Bound the request to the initial match count even if an active log keeps growing.
+      // Commit one complete list so a selection on a later page never falls back early.
+      const pageSize = 50_000;
+      const first = await getPage(0, pageSize);
+      if (ctrl.signal.aborted) return;
+      const { total, filteredTotal } = first;
+      const pages = [first.steps];
+      let loaded = first.steps.length;
+      while (loaded < filteredTotal) {
+        if (!loaded) throw new Error('Session changed while loading steps. Please retry.');
+        dispatch({ type: 'STEPS_PROGRESS', loaded, filteredTotal });
+        const page = await getPage(loaded, Math.min(pageSize, filteredTotal - loaded));
         if (ctrl.signal.aborted) return;
-        dispatch({
-          type: 'STEPS_ERROR',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        if (page.offset !== loaded || page.steps.length === 0) {
+          throw new Error('Session changed while loading steps. Please retry.');
+        }
+        pages.push(page.steps);
+        loaded += page.steps.length;
+      }
+      dispatch({
+        type: 'STEPS_LOADED',
+        items: pages.length === 1 ? first.steps : pages.flat(),
+        total,
       });
+    };
+    void loadSteps().catch((err: unknown) => {
+      if (ctrl.signal.aborted) return;
+      dispatch({
+        type: 'STEPS_ERROR',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    });
     return () => ctrl.abort();
   }, [
     loadedSessionId,
@@ -195,7 +241,7 @@ export function App() {
 
   // Load selected step detail on demand
   useEffect(() => {
-    if (!loadedSessionId || !state.selectedStepId) {
+    if (!detailVisible || !loadedSessionId || !state.selectedStepId) {
       return undefined;
     }
     const ctrl = new AbortController();
@@ -213,7 +259,7 @@ export function App() {
         });
       });
     return () => ctrl.abort();
-  }, [loadedSessionId, state.selectedStepId, state.stepDetailNonce]);
+  }, [detailVisible, loadedSessionId, state.selectedStepId, state.stepDetailNonce]);
 
   const sessionDetail = asyncData(state.sessionDetail);
   const stepsPayload = asyncData(state.steps);
@@ -240,6 +286,7 @@ export function App() {
   const navHandlers = useMemo(
     () => ({
       enabled: state.route.view === 'session',
+      timelineActive: activeTab === 'timeline',
       modalOpen: state.shortcutsOpen,
       onNextStep: () => {
         if (stepItems.length === 0) return;
@@ -335,6 +382,7 @@ export function App() {
           }
           className="flex-1 flex flex-col min-h-0 overflow-hidden relative"
         >
+          <h1 className="sr-only">{sessionDetail?.session.title ?? 'Session inspector'}</h1>
           {sessionError ? (
             <div data-state="error" className="p-6 max-w-2xl mx-auto w-full">
               <div className="p-4 rounded border border-[var(--sem-error)]/40 bg-[var(--sem-error-bg)] text-xs flex items-start justify-between gap-3">
@@ -369,13 +417,18 @@ export function App() {
                     files={sessionDetail?.files ?? []}
                     totalSteps={totalSteps}
                     filteredSteps={stepItems.length}
+                    progress={state.steps.progress}
                     findingCount={sessionDetail?.findingCount ?? 0}
                     searchInputRef={searchInputRef}
                     onChange={(filters) => dispatch({ type: 'SET_FILTERS', filters })}
                   />
                   <div className="flex-1 flex min-h-0 overflow-hidden relative">
-                    <div className="flex-1 min-w-0 flex flex-col border-r border-[var(--border-subtle)]">
+                    <div
+                      inert={drawerOpen}
+                      className="flex-1 min-w-0 flex flex-col border-r border-[var(--border-subtle)]"
+                    >
                       <Timeline
+                        listRef={timelineRef}
                         steps={stepItems}
                         selectedStepId={state.selectedStepId}
                         onSelectStep={handleSelectStep}
@@ -384,25 +437,23 @@ export function App() {
                         }
                       />
                     </div>
-                    <div className="w-full md:w-[42%] lg:w-[43%] min-w-[300px] max-w-[720px] hidden md:block min-h-0">
-                      <StepDetailPanel
-                        sessionId={activeSessionId ?? undefined}
-                        state={state.stepDetail}
-                        onRetry={() => dispatch({ type: 'RETRY_STEP_DETAIL' })}
-                        onOpenInDiff={(filePath, stepIndex) =>
-                          dispatch({ type: 'OPEN_IN_DIFF', filePath, stepIndex })
+                    {detailVisible ? (
+                      <div
+                        ref={detailPaneRef}
+                        tabIndex={drawerOpen ? -1 : undefined}
+                        className={
+                          drawerOpen
+                            ? 'absolute inset-0 z-30 bg-[var(--bg-panel)] flex flex-col'
+                            : 'w-[42%] lg:w-[43%] min-w-[300px] max-w-[720px] min-h-0'
                         }
-                      />
-                    </div>
-
-                    {/* Narrow-viewport slide-over Step Detail drawer */}
-                    {state.mobileDetailOpen && state.selectedStepId ? (
-                      <div className="md:hidden absolute inset-0 z-30 bg-[var(--bg-panel)] flex flex-col">
+                      >
                         <StepDetailPanel
                           sessionId={activeSessionId ?? undefined}
                           state={state.stepDetail}
                           onRetry={() => dispatch({ type: 'RETRY_STEP_DETAIL' })}
-                          onClose={() => dispatch({ type: 'CLOSE_MOBILE_DETAIL' })}
+                          onClose={
+                            drawerOpen ? () => dispatch({ type: 'CLOSE_MOBILE_DETAIL' }) : undefined
+                          }
                           onOpenInDiff={(filePath, stepIndex) =>
                             dispatch({ type: 'OPEN_IN_DIFF', filePath, stepIndex })
                           }

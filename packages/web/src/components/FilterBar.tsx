@@ -41,6 +41,7 @@ export interface FilterBarProps {
   files: string[];
   totalSteps: number;
   filteredSteps: number;
+  progress?: { loaded: number; filteredTotal: number };
   findingCount: number;
   searchInputRef?: RefObject<HTMLInputElement | null>;
   onChange: (next: TimelineFilterState) => void;
@@ -52,6 +53,7 @@ export function FilterBar({
   files,
   totalSteps,
   filteredSteps,
+  progress,
   findingCount,
   searchInputRef,
   onChange,
@@ -139,8 +141,10 @@ export function FilterBar({
         ) : null}
 
         <div className="ml-auto flex items-center gap-2 text-[11px] font-mono tabular-nums text-[var(--text-muted)] whitespace-nowrap">
-          <span>
-            {filteredSteps.toLocaleString()} / {totalSteps.toLocaleString()} steps
+          <span role="status">
+            {progress
+              ? `Loading ${progress.loaded.toLocaleString()} / ${progress.filteredTotal.toLocaleString()} steps`
+              : `${filteredSteps.toLocaleString()} / ${totalSteps.toLocaleString()} steps`}
           </span>
           {hasActiveFilter ? (
             <button
@@ -177,7 +181,7 @@ export function FilterBar({
                 }`}
               >
                 <span className="font-semibold">{meta.label}</span>
-                <span className="tabular-nums opacity-75">{kindCounts[kind] ?? 0}</span>
+                <span className="tabular-nums">{kindCounts[kind] ?? 0}</span>
               </button>
             );
           })}

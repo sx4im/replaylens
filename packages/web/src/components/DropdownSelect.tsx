@@ -33,6 +33,7 @@ export function DropdownSelect({
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
   const listboxId = useId();
 
   const selectedIndex = Math.max(
@@ -47,13 +48,26 @@ export function DropdownSelect({
   };
 
   useEffect(() => {
+    if (open) listRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
+  useEffect(() => {
+    listRef.current?.children[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, activeIndex]);
+
+  useEffect(() => {
     if (!open) return undefined;
-    const onPointerDown = (e: MouseEvent): void => {
+    const dismissOutside = (e: Event): void => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab') {
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -61,7 +75,7 @@ export function DropdownSelect({
         triggerRef.current?.focus();
         return;
       }
-      if (options.length === 0) return;
+      if (options.length === 0 || e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -90,10 +104,12 @@ export function DropdownSelect({
         triggerRef.current?.focus();
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('mousedown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('mousedown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [open, activeIndex, options, onChange]);
@@ -103,15 +119,18 @@ export function DropdownSelect({
     open && options[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined;
 
   return (
-    <div ref={rootRef} data-state={open ? 'open' : 'closed'} className="relative inline-flex">
+    <div
+      ref={rootRef}
+      data-state={open ? 'open' : 'closed'}
+      className="relative inline-flex min-w-0"
+    >
       <button
         ref={triggerRef}
         type="button"
-        aria-label={ariaLabel}
+        aria-label={selected ? `${ariaLabel}, ${selected.label}` : ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listboxId}
-        aria-activedescendant={activeOptionId}
+        aria-controls={open ? listboxId : undefined}
         onClick={() => (open ? setOpen(false) : openMenu(selectedIndex))}
         onKeyDown={(e) => {
           if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -134,8 +153,11 @@ export function DropdownSelect({
 
       {open ? (
         <ul
+          ref={listRef}
           id={listboxId}
           role="listbox"
+          tabIndex={-1}
+          onKeyDown={(e) => e.stopPropagation()}
           aria-label={ariaLabel}
           aria-activedescendant={activeOptionId}
           className="absolute left-0 top-full mt-1 z-40 min-w-full max-w-[280px] max-h-64 overflow-y-auto rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl py-1"

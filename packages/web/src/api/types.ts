@@ -97,6 +97,8 @@ export interface StepDetail extends StepSummaryItem {
   fileChange?: {
     kind: 'edit' | 'write';
     filePath: string;
+    deleted?: boolean;
+    renamedFrom?: string;
     writeType?: 'create' | 'update';
     oldString?: string;
     newString?: string;

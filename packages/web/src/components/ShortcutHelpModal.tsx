@@ -87,9 +87,9 @@ export function ShortcutHelpModal({ open, onClose }: ShortcutHelpModalProps) {
         aria-modal="true"
         aria-labelledby="shortcuts-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl overflow-hidden"
+        className="w-full max-w-md max-h-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl overflow-y-auto"
       >
-        <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div className="sticky top-0 bg-[var(--bg-panel)] px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <h2
             id="shortcuts-modal-title"
             className="text-sm font-semibold text-[var(--text-primary)]"

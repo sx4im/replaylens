@@ -59,14 +59,15 @@ describe('Accessibility, WCAG AA contrast, and keyboard navigation (T-035)', () 
     }
 
     const lightBgs = ['#f8f9fb', '#ffffff', '#f1f3f7', '#e0f2fe'];
-    const lightFgs = ['#0f172a', '#475569', '#5b6778', '#0369a1', '#047857', '#92400e', '#be123c'];
+    const lightFgs = ['#0f172a', '#475569', '#5b6778', '#0369a1', '#036d50', '#92400e', '#be123c'];
     for (const bg of lightBgs) {
       for (const fg of lightFgs) {
         expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
       }
     }
-    // Light warning text over blended warning pill background (#f7ece4)
-    expect(contrastRatio('#92400e', '#f7ece4')).toBeGreaterThanOrEqual(4.5);
+    // Light text on the blended warning pill and added diff line backgrounds.
+    expect(contrastRatio('#92400e', '#e7dfdd')).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio('#036d50', '#ddebe9')).toBeGreaterThanOrEqual(4.5);
   });
 
   it('handles j/k/slash/? shortcuts and ignores them while typing in an input', () => {

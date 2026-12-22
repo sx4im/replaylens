@@ -30,6 +30,9 @@ describe('web API client and router', () => {
     expect(apiClient.getExportUrl('sess/1', true)).toBe(
       '/api/sessions/sess%2F1/export?redactPaths=true',
     );
+    expect(apiClient.getExportUrl('sess/1', true, { redactSecrets: true })).toBe(
+      '/api/sessions/sess%2F1/export?redactPaths=true&redactSecrets=1',
+    );
     expect(apiClient.getExportUrl('sess/1', false)).toBe(
       '/api/sessions/sess%2F1/export?redactPaths=false',
     );

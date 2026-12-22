@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import type { StepSummaryItem } from '../api/types.js';
 import { TimelineRow } from './TimelineRow.js';
 
@@ -9,15 +9,22 @@ export interface TimelineProps {
   steps: readonly StepSummaryItem[];
   selectedStepId: string | null;
   onSelectStep: (step: StepSummaryItem) => void;
+  listRef?: RefObject<HTMLDivElement | null>;
   loading?: boolean;
 }
 
 /**
- * Virtualized step timeline capable of rendering 50,000+ steps at 60 fps
- * with a sticky aligned column header bar matching {@link TimelineRow}.
+ * Virtualized timeline with a sticky header aligned to {@link TimelineRow}.
  */
-export function Timeline({ steps, selectedStepId, onSelectStep, loading = false }: TimelineProps) {
-  const parentRef = useRef<HTMLDivElement | null>(null);
+export function Timeline({
+  steps,
+  selectedStepId,
+  onSelectStep,
+  listRef,
+  loading = false,
+}: TimelineProps) {
+  const localRef = useRef<HTMLDivElement | null>(null);
+  const parentRef = listRef ?? localRef;
 
   const virtualizer = useVirtualizer({
     count: steps.length,
@@ -65,6 +72,7 @@ export function Timeline({ steps, selectedStepId, onSelectStep, loading = false 
   }
 
   const virtualItems = virtualizer.getVirtualItems();
+  const selectionMounted = virtualItems.some((item) => steps[item.index]?.id === selectedStepId);
 
   return (
     <div
@@ -76,22 +84,31 @@ export function Timeline({ steps, selectedStepId, onSelectStep, loading = false 
         aria-hidden="true"
         className="h-7 px-3 flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] shrink-0 select-none"
       >
-        <span className="w-8 shrink-0 text-right">#</span>
+        <span className="w-10 shrink-0 text-right">#</span>
         <span className="w-[64px] shrink-0 text-center">Kind</span>
         <span className="flex-1 min-w-0">Action</span>
-        <span className="w-[64px] shrink-0 text-right">Status</span>
+        <span className="w-10 sm:w-20 shrink-0 text-right">Status</span>
         <span className="w-12 shrink-0 text-right hidden xl:inline">Time</span>
         <span className="w-12 shrink-0 text-right hidden lg:inline">Tokens</span>
-        <span className="w-14 shrink-0 text-right">Cost</span>
+        <span className="w-14 shrink-0 text-right hidden sm:inline">Cost</span>
       </div>
 
       <div
         ref={parentRef}
         role="listbox"
         aria-label="Session timeline"
-        aria-activedescendant={selectedStepId ? `timeline-opt-${selectedStepId}` : undefined}
+        aria-activedescendant={selectionMounted ? `timeline-opt-${selectedStepId}` : undefined}
         tabIndex={0}
-        className="flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-canvas)] focus:outline-none"
+        onKeyDown={(event) => {
+          if (event.metaKey || event.altKey || event.ctrlKey) return;
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          const selected = steps.find((step) => step.id === selectedStepId);
+          if (selected) {
+            event.preventDefault();
+            onSelectStep(selected);
+          }
+        }}
+        className="flex-1 overflow-y-auto overflow-x-hidden bg-[var(--bg-canvas)] focus-visible:-outline-offset-2"
       >
         <div
           style={{
@@ -117,6 +134,8 @@ export function Timeline({ steps, selectedStepId, onSelectStep, loading = false 
               >
                 <TimelineRow
                   step={step}
+                  position={vItem.index + 1}
+                  setSize={steps.length}
                   selected={step.id === selectedStepId}
                   onSelect={onSelectStep}
                 />

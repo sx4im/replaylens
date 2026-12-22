@@ -29,9 +29,6 @@ export interface TopBarProps {
   onOpenShortcuts?: () => void;
 }
 
-const KBD_CLASS =
-  'hidden xl:inline-flex items-center justify-center w-4 h-4 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[9px] font-mono text-[var(--text-muted)] leading-none ml-0.5';
-
 export function TopBar({
   session,
   activeTab,
@@ -45,25 +42,19 @@ export function TopBar({
 }: TopBarProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const exportTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!exportOpen) return undefined;
+    exportRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     const onPointerDown = (e: MouseEvent): void => {
       if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
         setExportOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setExportOpen(false);
-      }
-    };
     document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [exportOpen]);
 
@@ -89,27 +80,29 @@ export function TopBar({
           <>
             <CaretRight
               size={12}
-              className="text-[var(--text-muted)] shrink-0 hidden sm:inline"
+              className="text-[var(--text-muted)] shrink-0 hidden md:inline"
               aria-hidden="true"
             />
             <span
-              className="text-xs font-mono text-[var(--text-secondary)] truncate max-w-[140px] shrink-0 hidden md:inline"
+              className="text-xs font-mono text-[var(--text-secondary)] truncate max-w-[140px] shrink-0 hidden lg:inline"
               title={session.projectPath}
             >
               {session.projectName}
             </span>
             <CaretRight
               size={12}
-              className="text-[var(--text-muted)] shrink-0 hidden md:inline"
+              className="text-[var(--text-muted)] shrink-0 hidden lg:inline"
               aria-hidden="true"
             />
             <span
-              className="text-xs text-[var(--text-primary)] font-medium truncate min-w-0 hidden sm:inline"
+              className="text-xs text-[var(--text-primary)] font-medium truncate min-w-0 hidden md:inline"
               title={session.title ?? session.id}
             >
               {session.title ?? session.id}
             </span>
-            <AdapterBadge adapter={session.adapter} className="hidden sm:inline-flex" />
+            <span className="hidden lg:inline-flex">
+              <AdapterBadge adapter={session.adapter} />
+            </span>
           </>
         ) : null}
       </nav>
@@ -118,13 +111,43 @@ export function TopBar({
         <div
           role="tablist"
           aria-label="Inspector views"
+          onKeyDown={(event) => {
+            if (event.metaKey || event.altKey || event.ctrlKey) return;
+            const tabs = Array.from(
+              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+            );
+            const index = tabs.indexOf(event.target as HTMLButtonElement);
+            if (index < 0) return;
+            let next: number;
+            switch (event.key) {
+              case 'Home':
+                next = 0;
+                break;
+              case 'End':
+                next = tabs.length - 1;
+                break;
+              case 'ArrowLeft':
+                next = (index + tabs.length - 1) % tabs.length;
+                break;
+              case 'ArrowRight':
+                next = (index + 1) % tabs.length;
+                break;
+              default:
+                return;
+            }
+            event.preventDefault();
+            tabs[next]?.focus();
+            tabs[next]?.click();
+          }}
           className="shrink-0 flex items-center gap-0.5 sm:gap-1 bg-[var(--bg-canvas)] p-0.5 rounded-md border border-[var(--border-subtle)]"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'timeline'}
+            tabIndex={activeTab === 'timeline' ? 0 : -1}
             aria-label="Timeline"
+            aria-keyshortcuts="1"
             title="Timeline (1)"
             onClick={() => onSelectTab('timeline')}
             className={`pressable h-7 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
@@ -135,14 +158,15 @@ export function TopBar({
           >
             <ClockCounterClockwise size={14} className="shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">Timeline</span>
-            <kbd className={KBD_CLASS}>1</kbd>
           </button>
 
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'diff'}
+            tabIndex={activeTab === 'diff' ? 0 : -1}
             aria-label="Diff Scrubber"
+            aria-keyshortcuts="2"
             title="Diff Scrubber (2)"
             onClick={() => onSelectTab('diff')}
             className={`pressable h-7 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
@@ -153,14 +177,15 @@ export function TopBar({
           >
             <GitDiff size={14} className="shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">Diff</span>
-            <kbd className={KBD_CLASS}>2</kbd>
           </button>
 
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'findings'}
-            aria-label="Findings"
+            tabIndex={activeTab === 'findings' ? 0 : -1}
+            aria-label={findingCount > 0 ? `Findings, ${findingCount} total` : 'Findings'}
+            aria-keyshortcuts="3"
             title="Waste Findings (3)"
             onClick={() => onSelectTab('findings')}
             className={`pressable h-7 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
@@ -170,13 +195,12 @@ export function TopBar({
             }`}
           >
             <WarningCircle size={14} className="shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Findings</span>
+            <span className="hidden sm:inline">Findings </span>
             {findingCount > 0 ? (
               <span className="tabular-nums h-4 min-w-[18px] px-1 rounded-full inline-flex items-center justify-center text-[10px] font-mono font-semibold leading-none bg-[var(--sem-warn-bg)] text-[var(--sem-warn)]">
                 {findingCount}
               </span>
             ) : null}
-            <kbd className={KBD_CLASS}>3</kbd>
           </button>
         </div>
       ) : null}
@@ -191,8 +215,30 @@ export function TopBar({
         </span>
 
         {session ? (
-          <div ref={exportRef} className="relative">
+          <div
+            ref={exportRef}
+            className="relative"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setExportOpen(false);
+            }}
+            onKeyDown={(event) => {
+              if (!exportOpen) return;
+              event.stopPropagation();
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setExportOpen(false);
+                exportTrigger.current?.focus();
+              } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                event.preventDefault();
+                const items =
+                  event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]');
+                const next = event.target === items[0] ? 1 : 0;
+                items[next]?.focus();
+              }
+            }}
+          >
             <button
+              ref={exportTrigger}
               type="button"
               onClick={() => setExportOpen((prev) => !prev)}
               aria-haspopup="menu"
@@ -203,29 +249,42 @@ export function TopBar({
             >
               <DownloadSimple size={14} aria-hidden="true" />
               <span className="hidden sm:inline">Export</span>
-              <CaretDown size={11} className="text-[var(--text-muted)]" aria-hidden="true" />
+              <CaretDown
+                size={11}
+                className="hidden sm:inline text-[var(--text-muted)]"
+                aria-hidden="true"
+              />
             </button>
 
             {exportOpen ? (
               <div
                 role="menu"
                 aria-label="Export HTML options"
-                className="absolute right-0 top-full mt-1 z-50 w-56 rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl py-1"
+                className="fixed right-2 top-11 sm:absolute sm:right-0 sm:top-full mt-1 z-50 w-64 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4rem)] overflow-y-auto rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-xl py-1"
               >
+                <p
+                  id="export-privacy-note"
+                  className="px-3 py-2 text-xs text-[var(--sem-warn)] border-b border-[var(--border-subtle)]"
+                >
+                  Both exports can contain secrets in prompts and tool output. Review the file
+                  before sharing.
+                </p>
                 <a
                   role="menuitem"
-                  href={apiClient.getExportUrl(session.id, true)}
+                  aria-describedby="export-privacy-note"
+                  href={apiClient.getExportUrl(session.id, true, { redactSecrets: true })}
                   download
                   onClick={() => setExportOpen(false)}
                   className="block px-3 py-2 text-xs hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
                 >
                   <div className="font-medium">Export HTML (Redacted)</div>
                   <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Replaces home &amp; project paths
+                    Masks home and project paths and common credential patterns
                   </div>
                 </a>
                 <a
                   role="menuitem"
+                  aria-describedby="export-privacy-note"
                   href={apiClient.getExportUrl(session.id, false)}
                   download
                   onClick={() => setExportOpen(false)}

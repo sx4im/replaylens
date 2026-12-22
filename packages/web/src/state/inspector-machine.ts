@@ -33,7 +33,9 @@ export interface InspectorState {
   readonly sessionNonce: number;
   readonly filters: TimelineFilterState;
   readonly debouncedQuery: string;
-  readonly steps: AsyncState<StepsPayload>;
+  readonly steps: AsyncState<StepsPayload> & {
+    readonly progress?: { loaded: number; filteredTotal: number };
+  };
   /**
    * Unfiltered stepId -> step.index cache accumulated across step fetches for the active session,
    * ensuring Findings `#index` chips stay resolved even when Timeline has active filters.
@@ -64,6 +66,7 @@ export type InspectorAction =
   | { type: 'SET_FILTERS'; filters: TimelineFilterState }
   | { type: 'SET_DEBOUNCED_QUERY'; query: string }
   | { type: 'STEPS_LOAD' }
+  | { type: 'STEPS_PROGRESS'; loaded: number; filteredTotal: number }
   | { type: 'STEPS_LOADED'; items: StepSummaryItem[]; total: number }
   | { type: 'STEPS_ERROR'; message: string }
   | { type: 'SELECT_STEP'; stepId: string; openMobileDrawer?: boolean }
@@ -194,6 +197,15 @@ export function inspectorReducer(state: InspectorState, action: InspectorAction)
       return {
         ...state,
         steps: asyncLoading(asyncData(state.steps) ?? undefined),
+      };
+
+    case 'STEPS_PROGRESS':
+      return {
+        ...state,
+        steps: {
+          ...state.steps,
+          progress: { loaded: action.loaded, filteredTotal: action.filteredTotal },
+        },
       };
 
     case 'STEPS_LOADED': {

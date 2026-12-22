@@ -82,6 +82,8 @@ export const STEP_KIND_META: Record<StepKind, KindMeta> = {
 
 export interface TimelineRowProps {
   step: StepSummaryItem;
+  position: number;
+  setSize: number;
   selected: boolean;
   onSelect: (step: StepSummaryItem) => void;
 }
@@ -92,6 +94,8 @@ export interface TimelineRowProps {
  */
 export const TimelineRow = memo(function TimelineRow({
   step,
+  position,
+  setSize,
   selected,
   onSelect,
 }: TimelineRowProps) {
@@ -102,6 +106,8 @@ export const TimelineRow = memo(function TimelineRow({
     <div
       id={`timeline-opt-${step.id}`}
       role="option"
+      aria-posinset={position}
+      aria-setsize={setSize}
       aria-selected={selected}
       data-step-id={step.id}
       onClick={() => onSelect(step)}
@@ -111,7 +117,7 @@ export const TimelineRow = memo(function TimelineRow({
           : 'hover:bg-[var(--bg-hover)]'
       }`}
     >
-      <span className="w-8 shrink-0 text-[11px] font-mono tabular-nums text-[var(--text-muted)] text-right">
+      <span className="w-10 shrink-0 text-[11px] font-mono tabular-nums text-[var(--text-muted)] text-right">
         #{step.index}
       </span>
 
@@ -130,11 +136,11 @@ export const TimelineRow = memo(function TimelineRow({
       </span>
 
       {/* Fixed-width status slot keeps summary truncation and numeric columns pixel-aligned */}
-      <span className="w-[64px] shrink-0 flex items-center justify-end gap-1.5">
+      <span className="w-10 sm:w-20 shrink-0 flex items-center justify-end gap-1.5">
         {step.isError ? (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono leading-none bg-[var(--sem-error-bg)] text-[var(--sem-error)] whitespace-nowrap">
             <WarningCircle size={10} className="shrink-0" aria-hidden="true" />
-            <span>
+            <span className="max-sm:sr-only">
               {step.exitCode !== undefined && step.exitCode !== null
                 ? `exit ${step.exitCode}`
                 : 'err'}
@@ -165,7 +171,7 @@ export const TimelineRow = memo(function TimelineRow({
         {tok > 0 ? formatTokens(tok) : '—'}
       </span>
 
-      <span className="w-14 shrink-0 text-[11px] font-mono tabular-nums text-right text-[var(--text-primary)] whitespace-nowrap">
+      <span className="w-14 shrink-0 text-[11px] font-mono tabular-nums text-right text-[var(--text-primary)] whitespace-nowrap hidden sm:inline">
         {step.usage ? formatCost(step.costUsd) : '—'}
       </span>
     </div>

@@ -3,6 +3,7 @@ import type { InspectorTab } from '../router.js';
 
 export interface KeyboardNavHandlers {
   enabled: boolean;
+  timelineActive?: boolean;
   /** When true (e.g., ShortcutHelpModal is open), only Escape and ? are active. */
   modalOpen?: boolean;
   onNextStep: () => void;
@@ -58,6 +59,13 @@ export function useKeyboardNav(handlers: KeyboardNavHandlers): void {
           e.preventDefault();
           handlers.onToggleHelp();
         }
+        return;
+      }
+
+      if (
+        handlers.timelineActive === false &&
+        ['j', 'k', 'g', 'G', 'ArrowDown', 'ArrowUp'].includes(e.key)
+      ) {
         return;
       }
 

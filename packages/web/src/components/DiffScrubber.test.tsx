@@ -16,6 +16,7 @@ describe('DiffScrubber UI (T-041)', () => {
       totalSteps: 5,
       mutations: [
         { stepIndex: 2, stepId: 's-2', filePath: '/repo/a.ts', kind: 'edit', summary: 'Edit a.ts' },
+        { stepIndex: 3, stepId: 's-3', filePath: '/repo/a.ts', kind: 'edit', summary: 'Edit a.ts' },
         {
           stepIndex: 4,
           stepId: 's-4',
@@ -94,6 +95,8 @@ describe('DiffScrubber UI (T-041)', () => {
     await waitFor(() => {
       expect(screen.getByText('new')).toBeInTheDocument();
     });
+    const selectedFile = screen.getByRole('button', { name: /a\.ts.*2/ });
+    expect(selectedFile).toHaveAttribute('aria-pressed', 'true');
 
     // Switch to vs. Session Start
     fireEvent.click(screen.getByRole('button', { name: 'vs. Session Start' }));
@@ -101,6 +104,7 @@ describe('DiffScrubber UI (T-041)', () => {
 
     // Select partial file -> displays explicit amber Partial badge
     fireEvent.click(screen.getByText('partial.ts'));
+    expect(selectedFile).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => {
       expect(screen.getByTestId('partial-badge')).toBeInTheDocument();
     });

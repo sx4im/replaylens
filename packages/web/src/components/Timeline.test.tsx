@@ -67,6 +67,8 @@ describe('Timeline virtualization (T-032)', () => {
 
     expect(options.length).toBeGreaterThan(5);
     expect(options.length).toBeLessThan(60);
+    expect(options[1]).toHaveAttribute('aria-posinset', '2');
+    expect(options[1]).toHaveAttribute('aria-setsize', '50000');
     // Allow headroom under parallel Vitest jsdom CPU contention (isolated is ~230ms)
     expect(renderMs).toBeLessThan(1_500);
 
@@ -81,5 +83,20 @@ describe('Timeline virtualization (T-032)', () => {
   it('renders empty state when filtered steps list is empty', () => {
     render(<Timeline steps={[]} selectedStepId={null} onSelectStep={vi.fn()} />);
     expect(screen.getByText(/No steps match/i)).toBeInTheDocument();
+  });
+
+  it('opens the selected step on Enter or Space and avoids dangling active descendants', () => {
+    const steps = makeSteps(3);
+    const onSelect = vi.fn();
+    const { rerender } = render(
+      <Timeline steps={steps} selectedStepId="step-1" onSelectStep={onSelect} />,
+    );
+    const timeline = screen.getByRole('listbox');
+    fireEvent.keyDown(timeline, { key: 'Enter' });
+    fireEvent.keyDown(timeline, { key: ' ' });
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onSelect).toHaveBeenCalledWith(steps[1]);
+    rerender(<Timeline steps={steps} selectedStepId="missing" onSelectStep={onSelect} />);
+    expect(timeline).not.toHaveAttribute('aria-activedescendant');
   });
 });

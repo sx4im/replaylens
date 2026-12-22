@@ -74,8 +74,10 @@ export const apiClient = {
     );
   },
 
-  getExportUrl(sessionId: string, redactPaths: boolean): string {
-    return `/api/sessions/${encodeURIComponent(sessionId)}/export?redactPaths=${redactPaths ? 'true' : 'false'}`;
+  getExportUrl(sessionId: string, redactPaths: boolean, { redactSecrets = false } = {}): string {
+    const query = new URLSearchParams({ redactPaths: String(redactPaths) });
+    if (redactSecrets) query.set('redactSecrets', '1');
+    return `/api/sessions/${encodeURIComponent(sessionId)}/export?${query}`;
   },
 
   async getSteps(
