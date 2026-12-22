@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +37,9 @@ function copyDtsTree(srcDir, destDir) {
     if (entry.isDirectory()) {
       copyDtsTree(srcPath, destPath);
     } else if (entry.isFile() && entry.name.endsWith('.d.ts')) {
-      copyFileSync(srcPath, destPath);
+      // The packed CLI does not ship workspace sources or declaration maps.
+      const dts = readFileSync(srcPath, 'utf8').replace(/^\/\/# sourceMappingURL=.*$/m, '');
+      writeFileSync(destPath, dts);
     }
   }
 }
@@ -83,13 +86,8 @@ if (!existsSync(path.join(coreDistDir, 'index.d.ts'))) {
   );
 }
 
-const localTsc = path.join(
-  repoRoot,
-  'node_modules/.bin',
-  process.platform === 'win32' ? 'tsc.cmd' : 'tsc',
-);
-const tscBin = existsSync(localTsc) ? localTsc : 'tsc';
-execFileSync(tscBin, ['-p', path.join(cliRoot, 'tsconfig.build.json')], {
+const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+execFileSync(process.execPath, [tsc, '-p', path.join(cliRoot, 'tsconfig.build.json')], {
   cwd: cliRoot,
   stdio: 'inherit',
 });
@@ -146,9 +144,6 @@ if (existsSync(rootReadme)) {
     .replace('<!-- release-notes -->', () => notes.trimEnd())
     .replace(/\]\((docs\/assets\/[^)]+)\)/g, `](${REPO_RAW_BASE}$1)`)
     .replace(/src="(docs\/assets\/[^"]+)"/g, `src="${REPO_RAW_BASE}$1"`)
-    .replace(
-      /\]\(((?:docs|examples|CONTRIBUTING\.md|CHANGELOG\.md|SECURITY\.md|LICENSE)[^)]*)\)/g,
-      `](${REPO_BLOB_BASE}$1)`,
-    );
+    .replace(/\]\(((?:docs\/|examples\/|[A-Z_]+\.md|LICENSE)[^)]*)\)/g, `](${REPO_BLOB_BASE}$1)`);
   writeFileSync(path.join(cliRoot, 'README.md'), readmeText, 'utf8');
 }

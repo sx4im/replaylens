@@ -1,0 +1,3 @@
+# Keep formatter output and fixture byte offsets stable on every checkout.
+* text=auto eol=lf
+*.jsonl -text

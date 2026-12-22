@@ -11,13 +11,22 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['packages/*/src/**/*.test.{ts,tsx}'],
-    environmentMatchGlobs: [['packages/web/src/**/*.test.tsx', 'jsdom']],
+    projects: [
+      {
+        extends: true,
+        test: { name: 'node', include: ['packages/*/src/**/*.test.ts'] },
+      },
+      {
+        extends: true,
+        test: { name: 'web', include: ['packages/web/src/**/*.test.tsx'], environment: 'jsdom' },
+      },
+    ],
     coverage: {
       provider: 'v8',
       include: ['packages/core/src/**/*.ts'],
       exclude: ['packages/core/src/**/*.test.ts', 'packages/core/src/perf/**'],
       reporter: ['text', 'json-summary'],
+      thresholds: { lines: 90, branches: 90 },
     },
   },
 });

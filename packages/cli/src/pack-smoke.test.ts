@@ -1,16 +1,29 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CORE_VERSION } from '@replaylens/core';
+import crossSpawn from 'cross-spawn';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const cliDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(cliDir, '../..');
 const fixturesDir = path.resolve(repoRoot, 'packages/core/src/adapters/claude-code/fixtures');
+
+// Windows installs npm, npx and sometimes pnpm as .cmd shims.
+function run(command: string, args: string[], cwd: string): string {
+  const result = crossSpawn.sync(command, args, { cwd, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${command} failed (${result.status}): ${result.stdout}\n${result.stderr}`);
+  }
+  return result.stdout;
+}
 
 function httpGet(port: number, reqPath: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
@@ -45,7 +58,11 @@ function waitForListeningPort(proc: ChildProcess): Promise<number> {
     proc.stderr?.on('data', (chunk: Buffer) => {
       errBuf += chunk.toString('utf8');
     });
-    proc.on('exit', (code) => {
+    proc.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    proc.once('exit', (code) => {
       clearTimeout(timer);
       reject(new Error(`Server exited early with code ${code}. stderr=${errBuf}`));
     });
@@ -56,6 +73,15 @@ describe('packed tarball npx smoke test', () => {
   let workDir = '';
   let child: ChildProcess | null = null;
 
+  async function stopServer() {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGTERM');
+      await exited;
+    }
+    child = null;
+  }
+
   beforeAll(() => {
     // Ensure bundles exist even on a fresh checkout where test runs before build.
     const webIndex = path.join(repoRoot, 'packages/web/dist/index.html');
@@ -65,7 +91,7 @@ describe('packed tarball npx smoke test', () => {
     const cliWebIndex = path.join(cliDir, 'web-dist/index.html');
     const cliExamples = path.join(cliDir, 'examples/sample-session.jsonl');
     if (!existsSync(webIndex)) {
-      execFileSync('pnpm', ['run', 'build'], { cwd: repoRoot, stdio: 'pipe' });
+      run('pnpm', ['run', 'build'], repoRoot);
     } else if (
       !existsSync(cliBin) ||
       !existsSync(cliIndex) ||
@@ -74,16 +100,31 @@ describe('packed tarball npx smoke test', () => {
       !existsSync(cliExamples) ||
       !existsSync(path.join(cliDir, 'RELEASE_NOTES.md'))
     ) {
-      execFileSync('pnpm', ['--filter', 'replaylens', 'build'], { cwd: repoRoot, stdio: 'pipe' });
+      run('pnpm', ['--filter', 'replaylens', 'build'], repoRoot);
     }
   }, 60_000);
 
   afterAll(async () => {
-    if (child && !child.killed) {
-      child.kill('SIGTERM');
-    }
+    await stopServer();
     if (workDir) {
       await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the CLI, workspace and plugin versions in sync with core', async () => {
+    for (const file of [
+      'package.json',
+      'packages/cli/package.json',
+      'packages/core/package.json',
+      'packages/web/package.json',
+      '.claude-plugin/plugin.json',
+      '.claude-plugin/marketplace.json',
+    ]) {
+      const manifest = JSON.parse(await readFile(path.join(repoRoot, file), 'utf8')) as {
+        version?: string;
+        metadata?: { version: string };
+      };
+      expect(manifest.version ?? manifest.metadata?.version, file).toBe(CORE_VERSION);
     }
   });
 
@@ -92,22 +133,17 @@ describe('packed tarball npx smoke test', () => {
     const packDir = path.join(workDir, 'pack');
     const consumerDir = path.join(workDir, 'consumer');
 
-    execFileSync('mkdir', ['-p', packDir, consumerDir]);
-    execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
-      cwd: cliDir,
-      stdio: 'pipe',
-    });
+    await mkdir(packDir);
+    await mkdir(consumerDir);
+    run('pnpm', ['pack', '--pack-destination', packDir], cliDir);
 
     const tarballs = (await readdir(packDir)).filter((f) => f.endsWith('.tgz'));
     expect(tarballs).toHaveLength(1);
     const tgzPath = path.join(packDir, tarballs[0] ?? '');
 
     // Install from local tarball with zero registry network calls
-    execFileSync('npm', ['init', '-y'], { cwd: consumerDir, stdio: 'pipe' });
-    execFileSync('npm', ['install', '--offline', '--no-audit', '--no-fund', tgzPath], {
-      cwd: consumerDir,
-      stdio: 'pipe',
-    });
+    await writeFile(path.join(consumerDir, 'package.json'), '{"private":true,"type":"module"}');
+    run('npm', ['install', '--offline', '--no-audit', '--no-fund', tgzPath], consumerDir);
 
     // Verify packaged metadata, bundled demo session, and self-contained .d.ts declarations
     const installedPkgDir = path.join(consumerDir, 'node_modules/replaylens');
@@ -116,6 +152,7 @@ describe('packed tarball npx smoke test', () => {
     expect(notes).toContain(`## [${CORE_VERSION}]`);
     expect(notes.match(/^## /gm)).toHaveLength(1);
     expect(readme).toContain(notes.trim());
+    expect(readme).not.toMatch(/\]\((?:[A-Z_]+\.md|docs\/|examples\/)|src="docs\//);
     for (const file of ['CHANGELOG.md', 'skills/replaylens/SKILL.md']) {
       expect(await readFile(path.join(installedPkgDir, file), 'utf8')).toBe(
         await readFile(path.join(repoRoot, file), 'utf8'),
@@ -133,19 +170,45 @@ describe('packed tarball npx smoke test', () => {
     expect(indexDts).toContain('exportSessionHtml');
     expect(indexDts).toContain('createReplayLensServer');
 
-    // Verify `npx --no-install replaylens --version`
-    const versionOut = execFileSync('npx', ['--no-install', 'replaylens', '--version'], {
-      cwd: consumerDir,
-      encoding: 'utf8',
-    }).trim();
+    // Type-check a real ESM consumer without any workspace aliases or skipLibCheck.
+    const consumerTypes = path.join(consumerDir, 'smoke.mts');
+    await writeFile(
+      consumerTypes,
+      [
+        "import { analyzeSession, discoverSessions, type SessionRef } from 'replaylens';",
+        'const sessions: SessionRef[] = await discoverSessions();',
+        "if (sessions[0]) await analyzeSession(sessions[0], { failOn: 'warning' });",
+      ].join('\n'),
+    );
+    const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+    execFileSync(
+      process.execPath,
+      [
+        tsc,
+        '--strict',
+        '--noEmit',
+        '--module',
+        'NodeNext',
+        '--target',
+        'ES2022',
+        '--typeRoots',
+        path.join(repoRoot, 'node_modules/@types'),
+        '--types',
+        'node',
+        consumerTypes,
+      ],
+      { cwd: consumerDir, stdio: 'inherit' },
+    );
+
+    const versionOut = run('npx', ['--offline', 'replaylens', '--version'], consumerDir).trim();
     expect(versionOut).toBe(CORE_VERSION);
 
-    // 1. Spawn packed binary via npx against fixture logs
-    child = spawn(
-      'npx',
-      ['--no-install', 'replaylens', '--no-open', '--port', '0', '--dir', fixturesDir],
-      { cwd: consumerDir, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
+    // Own the server process directly. Terminating npx can leave its children running.
+    const bin = path.join(installedPkgDir, 'dist/bin.js');
+    child = spawn(process.execPath, [bin, '--no-open', '--port', '0', '--dir', fixturesDir], {
+      cwd: consumerDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
 
     const boundPort = await waitForListeningPort(child);
 
@@ -170,12 +233,9 @@ describe('packed tarball npx smoke test', () => {
     const parsed = JSON.parse(apiRes.body) as { sessions: Array<{ id: string }> };
     expect(parsed.sessions.some((s) => s.id === 'small-session')).toBe(true);
 
-    child.kill('SIGTERM');
-    await new Promise<void>((resolve) => child?.once('exit', () => resolve()));
-    child = null;
+    await stopServer();
 
-    // 2. Spawn packed binary via `npx replaylens --demo`
-    child = spawn('npx', ['--no-install', 'replaylens', '--demo', '--no-open', '--port', '0'], {
+    child = spawn(process.execPath, [bin, '--demo', '--no-open', '--port', '0'], {
       cwd: consumerDir,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -185,15 +245,13 @@ describe('packed tarball npx smoke test', () => {
     const demoParsed = JSON.parse(demoRes.body) as { sessions: Array<{ id: string }> };
     expect(demoParsed.sessions.some((s) => s.id === 'sample-session')).toBe(true);
 
-    child.kill('SIGTERM');
-    await new Promise<void>((resolve) => child?.once('exit', () => resolve()));
-    child = null;
+    await stopServer();
 
-    // 3. Verify `npx --no-install replaylens check --latest --json` against fixtures
-    const checkOut = execFileSync(
+    // Verify the npx entry point offline against fixtures.
+    const checkOut = run(
       'npx',
-      ['--no-install', 'replaylens', 'check', '--dir', fixturesDir, '--latest', '--json'],
-      { cwd: consumerDir, encoding: 'utf8' },
+      ['--offline', 'replaylens', 'check', '--dir', fixturesDir, '--latest', '--json'],
+      consumerDir,
     );
     const checkParsed = JSON.parse(checkOut) as {
       version: string;
@@ -205,7 +263,7 @@ describe('packed tarball npx smoke test', () => {
     expect(checkParsed.summary.steps).toBeGreaterThan(0);
     expect(checkParsed.gate.passed).toBe(true);
 
-    // 4. Verify programmatic `import('replaylens')` from the offline-installed tarball
+    // Verify programmatic `import('replaylens')` from the offline-installed tarball.
     const consumerScript = path.join(consumerDir, 'smoke.mjs');
     await writeFile(
       consumerScript,
