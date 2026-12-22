@@ -1,0 +1,53 @@
+{
+  "info": {
+    "id": "ses_malformed",
+    "title": "Sample malformed session",
+    "directory": "/workspace/demo"
+  },
+  "messages": [
+    {
+      "info": {
+        "role": "other"
+      },
+      "parts": []
+    },
+    {
+      "info": {
+        "id": "msg_2",
+        "sessionID": "ses_malformed",
+        "role": "assistant",
+        "time": {
+          "created": 1700000000200
+        },
+        "modelID": "gpt-5.4"
+      },
+      "parts": [
+        null,
+        {
+          "id": "prt_2_1",
+          "type": "future-part",
+          "detail": "kept"
+        },
+        {
+          "id": "prt_2_2",
+          "type": "text",
+          "text": 13
+        },
+        {
+          "id": "prt_2_3",
+          "type": "tool",
+          "tool": "bash",
+          "state": {
+            "status": "completed",
+            "input": {}
+          }
+        },
+        {
+          "id": "prt_2_4",
+          "type": "text",
+          "text": "Still readable"
+        }
+      ]
+    }
+  ]
+}

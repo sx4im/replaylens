@@ -1,0 +1,73 @@
+{
+  "info": {
+    "id": "ses_small",
+    "title": "Sample small session",
+    "directory": "/workspace/demo"
+  },
+  "messages": [
+    {
+      "info": {
+        "id": "msg_1",
+        "sessionID": "ses_small",
+        "role": "user",
+        "time": {
+          "created": 1700000000100
+        }
+      },
+      "parts": [
+        {
+          "id": "prt_1_0",
+          "type": "text",
+          "text": "Check the demo."
+        }
+      ]
+    },
+    {
+      "info": {
+        "id": "msg_2",
+        "sessionID": "ses_small",
+        "role": "assistant",
+        "time": {
+          "created": 1700000000200
+        },
+        "modelID": "gpt-5.4",
+        "tokens": {
+          "input": 100,
+          "output": 17,
+          "reasoning": 3,
+          "cache": {
+            "read": 30,
+            "write": 5
+          }
+        },
+        "cost": 0
+      },
+      "parts": [
+        {
+          "id": "prt_2_0",
+          "type": "step-start"
+        },
+        {
+          "id": "prt_2_1",
+          "type": "text",
+          "text": "Done."
+        },
+        {
+          "id": "prt_2_2",
+          "type": "step-finish",
+          "reason": "stop",
+          "tokens": {
+            "input": 100,
+            "output": 17,
+            "reasoning": 3,
+            "cache": {
+              "read": 30,
+              "write": 5
+            }
+          },
+          "cost": 0
+        }
+      ]
+    }
+  ]
+}

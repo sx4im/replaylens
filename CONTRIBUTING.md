@@ -38,7 +38,7 @@ Read the [state machine map](docs/state-machines.md) before changing a lifecycle
 
 ## Write an adapter
 
-Claude Code and OpenAI Codex CLI are already supported. To add Cursor, Gemini CLI or another agent, start with the on-disk format. All agent-specific parsing lives behind the `AgentAdapter` interface in `packages/core`.
+Claude Code and OpenAI Codex CLI support automatic discovery. OpenCode supports explicit exports. To add Cursor, Gemini CLI or another agent, start with the on-disk format. All agent-specific parsing lives behind the `AgentAdapter` interface in `packages/core`.
 
 ### Step 1: Document the real on-disk format first (10 min)
 

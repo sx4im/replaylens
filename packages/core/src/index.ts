@@ -12,6 +12,7 @@ export * from './adapters/codex/index.js';
 export * from './adapters/codex/parse.js';
 export * from './adapters/codex/discover.js';
 export * from './adapters/codex/paths.js';
+export * from './adapters/opencode/index.js';
 export * from './pricing/calculator.js';
 export * from './session/summarize.js';
 export * from './diff/unified-diff.js';

@@ -1,0 +1,178 @@
+{
+  "info": {
+    "id": "ses_medium",
+    "title": "Sample medium session",
+    "directory": "/workspace/demo",
+    "parentID": "ses_parent"
+  },
+  "messages": [
+    {
+      "info": {
+        "id": "msg_1",
+        "sessionID": "ses_medium",
+        "role": "user",
+        "time": {
+          "created": 1700000000100
+        }
+      },
+      "parts": [
+        {
+          "id": "prt_1_0",
+          "type": "text",
+          "text": "Check the demo."
+        }
+      ]
+    },
+    {
+      "info": {
+        "id": "msg_2",
+        "sessionID": "ses_medium",
+        "role": "assistant",
+        "time": {
+          "created": 1700000000200
+        },
+        "modelID": "gpt-5.4",
+        "tokens": {
+          "input": 100,
+          "output": 17,
+          "reasoning": 3,
+          "cache": {
+            "read": 30,
+            "write": 5
+          }
+        }
+      },
+      "parts": [
+        {
+          "id": "prt_2_0",
+          "type": "tool",
+          "callID": "call_read",
+          "tool": "read",
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "rates.ts"
+            },
+            "output": "1: rate = 12",
+            "metadata": {
+              "display": {
+                "type": "file",
+                "path": "/workspace/demo/rates.ts",
+                "lineStart": 1,
+                "lineEnd": 1,
+                "totalLines": 1,
+                "truncated": false,
+                "text": "rate = 12"
+              }
+            },
+            "time": {
+              "start": 1700000000201,
+              "end": 1700000000230
+            }
+          }
+        },
+        {
+          "id": "prt_2_1",
+          "type": "tool",
+          "callID": "call_edit",
+          "tool": "edit",
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "rates.ts",
+              "oldString": "12",
+              "newString": "15"
+            },
+            "output": "Success",
+            "metadata": {},
+            "time": {
+              "start": 1700000000201,
+              "end": 1700000000230
+            }
+          }
+        },
+        {
+          "id": "prt_2_2",
+          "type": "tool",
+          "callID": "call_write",
+          "tool": "write",
+          "state": {
+            "status": "completed",
+            "input": {
+              "filePath": "summary.txt",
+              "content": "Updated."
+            },
+            "output": "Success",
+            "metadata": {
+              "exists": false
+            },
+            "time": {
+              "start": 1700000000201,
+              "end": 1700000000230
+            }
+          }
+        },
+        {
+          "id": "prt_2_3",
+          "type": "tool",
+          "callID": "call_bash",
+          "tool": "bash",
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "npm test"
+            },
+            "output": "One test failed",
+            "metadata": {
+              "exit": 1
+            },
+            "time": {
+              "start": 1700000000201,
+              "end": 1700000000230
+            }
+          }
+        }
+      ]
+    },
+    {
+      "info": {
+        "id": "msg_3",
+        "sessionID": "ses_medium",
+        "role": "assistant",
+        "time": {
+          "created": 1700000000300
+        },
+        "modelID": "unpriced-demo",
+        "tokens": {
+          "input": 100,
+          "output": 17,
+          "reasoning": 3,
+          "cache": {
+            "read": 30,
+            "write": 5
+          }
+        }
+      },
+      "parts": [
+        {
+          "id": "prt_3_0",
+          "type": "tool",
+          "callID": "call_read",
+          "tool": "read",
+          "state": {
+            "status": "error",
+            "input": {
+              "filePath": "missing.ts"
+            },
+            "error": "File missing",
+            "metadata": {},
+            "time": {
+              "start": 1700000000201,
+              "end": 1700000000230
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
