@@ -212,6 +212,8 @@ export async function createReplayLensServer(
     }
     const pathname = url.pathname;
     const refresh = url.searchParams.get('refresh') === 'true';
+    const exportMatch = /^\/api\/sessions\/([^/]+)\/export(\/summary)?$/.exec(pathname);
+    const summaryOnly = exportMatch?.[2] === '/summary';
 
     try {
       if (pathname === '/api/health') {
@@ -241,7 +243,6 @@ export async function createReplayLensServer(
         return;
       }
 
-      const exportMatch = /^\/api\/sessions\/([^/]+)\/export(\/summary)?$/.exec(pathname);
       if (exportMatch?.[1] !== undefined) {
         const sessionId = safeDecodeParam(exportMatch[1]);
         if (sessionId === null) {
@@ -251,11 +252,13 @@ export async function createReplayLensServer(
         const redactPaths = url.searchParams.get('redactPaths') !== 'false';
         const secretFlag = url.searchParams.get('redactSecrets');
         const redactSecrets = secretFlag === '1' || secretFlag === 'true';
-        const exported = exportMatch[2]
+        const exported = summaryOnly
           ? await store.exportSummaryHtml(sessionId)
           : await store.exportSessionHtml(sessionId, { redactPaths, redactSecrets });
         if (!exported) {
-          sendJson(res, 404, { error: `Session not found: ${sessionId}` });
+          sendJson(res, 404, {
+            error: summaryOnly ? 'Session not found' : `Session not found: ${sessionId}`,
+          });
           return;
         }
         res.writeHead(200, {
@@ -387,6 +390,11 @@ export async function createReplayLensServer(
 
       sendText(res, 404, 'Not Found');
     } catch (err: unknown) {
+      // Local exceptions can contain paths or fragments of a malformed document.
+      if (summaryOnly) {
+        sendJson(res, 500, { error: 'Could not generate the session summary' });
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Internal Server Error';
       sendJson(res, 500, { error: message });
     }

@@ -84,6 +84,24 @@ describe('ReplayLens local server and REST API', () => {
     expect(await store.getSessionSummary('small-session', { refresh: true })).not.toBeNull();
   });
 
+  it('keeps identifiers and local error details out of failed summary downloads', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'replaylens-summary-errors-'));
+    tempDirs.push(dir);
+    const pricingPath = path.join(dir, 'private-prices.json');
+    await writeFile(pricingPath, 'private-pricing-data');
+    const srv = await createReplayLensServer({ port: 0, dir: fixturesDir, pricingPath });
+    servers.push(srv);
+    const missing = await rawRequest(srv.port, '/api/sessions/private-id/export/summary');
+    expect(missing.statusCode).toBe(404);
+    expect(JSON.parse(missing.body)).toEqual({ error: 'Session not found' });
+    const failed = await rawRequest(srv.port, '/api/sessions/small-session/export/summary');
+    expect(failed.statusCode).toBe(500);
+    expect(JSON.parse(failed.body)).toEqual({ error: 'Could not generate the session summary' });
+    expect(failed.headers['content-disposition']).toBeUndefined();
+    const replay = await rawRequest(srv.port, '/api/sessions/small-session/export');
+    expect(replay.body).toContain('Invalid pricing JSON');
+  });
+
   it('binds strictly to 127.0.0.1 and rejects non-local Host or mismatched Origin headers (DNS-rebinding defense)', async () => {
     const srv = await startFixtureServer();
     expect(srv.host).toBe('127.0.0.1');
@@ -241,10 +259,6 @@ describe('ReplayLens local server and REST API', () => {
     expect(summaryDownload.body).not.toMatch(
       /small-session|demo-app|pnpm test|greet\.test|<script/,
     );
-    expect(
-      (await rawRequest(srv.port, '/api/sessions/no-such-session/export/summary')).statusCode,
-    ).toBe(404);
-
     // HTML export endpoint (default redacted + full)
     const exportRedacted = await rawRequest(srv.port, '/api/sessions/small-session/export');
     expect(exportRedacted.statusCode).toBe(200);
